@@ -31,7 +31,7 @@ function discover(dir) {
   }
 }
 
-async function launch(dir, stale, signal) {
+async function launch(dir, stale) {
   privateDir(dir);
   const current = discover(dir);
   if (current && current.token !== stale?.token) return current;
@@ -62,11 +62,24 @@ async function launch(dir, stale, signal) {
   }
   for (let i = 0; i < 100; i++) {
     if (error) throw error;
-    await delay(Math.min(5 + i * 5, 50), undefined, { signal });
+    await delay(Math.min(5 + i * 5, 50));
     const d = discover(dir);
     if (d && d.token !== stale?.token) return d;
   }
   throw new RosterError("Daemon failed to start. Check " + log);
+}
+
+// A shared startup belongs to the profile. Each caller can stop waiting independently.
+async function awaitLaunch(startup, signal) {
+  signal.throwIfAborted();
+  const { promise, reject } = Promise.withResolvers();
+  const abort = () => reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    return await Promise.race([startup, promise]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
 }
 
 function exchange(d, method, route, data, signal) {
@@ -117,38 +130,46 @@ export function createClient({ dir = stateDirectory(), autoStart = true, timeout
   dir = stateDirectory(dir);
   let pending;
   let endpoint;
+  function start(stale, signal) {
+    if (!autoStart) throw new RosterError("Daemon is not running");
+    pending ??= launch(dir, stale).finally(() => {
+      pending = undefined;
+    });
+    return awaitLaunch(pending, signal);
+  }
+
   async function call(method, route, data = {}, options = {}) {
     if (!/^\/[a-z0-9/-]+$/i.test(route) || route.startsWith("//") || route === "/events/sse") {
       throw new TypeError("Use a local JSON route and pass query parameters separately");
     }
+    const wait = Math.min(55, Number(data.wait || 0));
     const deadline = AbortSignal.timeout(
-      options.timeout ?? Math.max(timeout, Number(data.wait || 0) * 1000 + 1500),
+      options.timeout ?? (wait > 0 ? Math.max(timeout, Math.ceil(wait * 1000) + 1500) : timeout),
     );
     const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
     signal.throwIfAborted();
-    const d = (endpoint ??= discover(dir));
-    if (d) {
+    let d = (endpoint ??= discover(dir));
+    for (let attempt = 0; ; attempt++) {
+      if (!d) d = endpoint = await start(undefined, signal);
       try {
         const result = await exchange(d, method, route, data, signal);
-        if (route === "/shutdown") endpoint = undefined;
+        if (route === "/shutdown" && endpoint === d) endpoint = undefined;
         return result;
       } catch (error) {
         // A new daemon rejects the old token before it handles a request.
         // Never retry a lost response, which could enqueue work twice.
-        if (error.status === 401) {
-          endpoint = discover(dir);
-          if (endpoint && endpoint.token !== d.token) return exchange(endpoint, method, route, data, signal);
+        if (attempt || (error.status !== 401 && error.code !== "ECONNREFUSED")) throw error;
+        signal.throwIfAborted();
+        const current = discover(dir);
+        if (current && current.token !== d.token) {
+          d = endpoint = current;
+          continue;
         }
-        if (error.code !== "ECONNREFUSED") throw error;
-        endpoint = undefined;
+        if (error.status === 401) throw error;
+        if (endpoint === d) endpoint = undefined;
+        d = endpoint = await start(d, signal);
       }
     }
-    if (!autoStart) throw new RosterError("Daemon is not running");
-    pending ??= launch(dir, d, signal).finally(() => {
-      pending = undefined;
-    });
-    endpoint = await pending;
-    return exchange(endpoint, method, route, data, signal);
   }
   return {
     dir,

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { privateDir, stateDirectory } from "./src/config.mjs";
 import { validate } from "./src/validate.mjs";
+import { lockProfile } from "./src/profile.mjs";
 
 const dir = privateDir(stateDirectory());
 process.env.ROSTER_DIR = dir;
@@ -13,9 +14,8 @@ const token = randomBytes(32).toString("hex");
 const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url))).version;
 
 // Claim the profile before loading state. A concurrent starter cannot write a stale snapshot.
-const identity = process.platform === "win32" ? dir.toLowerCase() : dir;
-const port = 12000 + (createHash("sha256").update(identity).digest().readUInt32BE() % 36000);
-const host = "127.0.0.1:" + port;
+const { unlock, marker } = lockProfile(dir);
+let host;
 let service;
 let stopping = false;
 let panel;
@@ -156,13 +156,19 @@ server.on("error", (error) => {
   );
   process.exitCode = 1;
 });
-server.listen(port, "127.0.0.1", async () => {
+server.listen(0, "127.0.0.1", async () => {
+  const { port } = server.address();
+  host = "127.0.0.1:" + port;
   service = await import("./src/roster.mjs");
   service.commit(true);
   const tmp = pointer + "." + process.pid + ".tmp";
-  writeFileSync(tmp, JSON.stringify({ port, pid: process.pid, started: Date.now(), version, token }), {
-    mode: 0o600,
-  });
+  writeFileSync(
+    tmp,
+    JSON.stringify({ port, pid: process.pid, started: Date.now(), version, token, lock: marker }),
+    {
+      mode: 0o600,
+    },
+  );
   renameSync(tmp, pointer);
   console.log("rosterd ready on " + host);
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stop(sig));
@@ -175,6 +181,7 @@ function closeProfile() {
   // 'finish' only hands bytes to the operating system. Wait for the sockets to close.
   server.close(() => process.exit(0));
   service.drain();
+  unlock();
   setTimeout(() => server.closeAllConnections(), 1500).unref();
 }
 

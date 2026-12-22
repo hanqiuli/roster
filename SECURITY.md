@@ -9,7 +9,8 @@ act as any session, and stop the daemon. A session ID, team, channel or
 individual participant. Use separate operating-system accounts for people
 or programs that must be isolated from one another.
 
-The daemon listens on IPv4 loopback, checks the host and browser origin,
+The daemon locks its profile before loading state and uses an OS-assigned
+IPv4 loopback port. It checks the host and browser origin
 and requires a random bearer token for data and control requests. Static
 panel assets are public on that local port. Keep the daemon on loopback.
 Do not proxy the port, publish it from a container or share `daemon.json`.
@@ -72,6 +73,12 @@ updates, including activity and forum read positions, are batched. Each
 forum has its own append-only file. These writes do not include a disk
 flush for every operation or a transaction across files. A power loss or
 storage error can lose recent work.
+
+If a snapshot or claim journal write fails, the profile refuses further
+work with HTTP 503. Health reports `ok: false` and shutdown remains
+available. The last write may have reached disk. Verify its result after
+recovery before retrying it. Leave `daemon.lock` alone while running.
+A new daemon can reclaim the lock after its owner exits.
 
 If startup reports invalid state, preserve the directory, inspect
 `daemon.log`, and restore a consistent backup. To start independently,
