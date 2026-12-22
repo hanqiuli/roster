@@ -10,7 +10,7 @@ npm ci --ignore-scripts
 npm test
 npm run stress
 node examples/handoff.mjs
-npm pack --dry-run --ignore-scripts
+npm run check:pack
 ```
 
 ## Where to make a change
@@ -32,6 +32,10 @@ Register cleanup with the test runner, and use synthetic files and messages.
 Never point fixtures at an active profile. Run one suite with
 `node --test tests/service.test.mjs`. The CI matrix runs the suite on
 Linux (x64 and Arm64), macOS (Intel) and Windows.
+
+`npm run check:pack` builds a tarball, installs it offline into a temporary
+directory and runs the installed example. It also checks the CLI version,
+exported entry points, board assets and links in the bundled documentation.
 
 `npm run stress` runs 16 clients in an isolated profile. It checks that
 64 contested edits each have exactly one winner, verifies all 960 conflict

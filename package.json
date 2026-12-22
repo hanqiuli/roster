@@ -16,9 +16,26 @@
     "./hooks": "./src/hooks.mjs",
     "./omp": "./integrations/omp.mjs"
   },
-  "files": ["roster.mjs", "rosterd.mjs", "src", "integrations", "examples", "skills", "docs/*.md", "SECURITY.md"],
+  "files": [
+    "roster.mjs",
+    "rosterd.mjs",
+    "src/*.mjs",
+    "src/*.d.mts",
+    "src/panel/*.{html,svg,css,js}",
+    "integrations/*.mjs",
+    "examples/*.mjs",
+    "skills/roster/SKILL.md",
+    "docs/*.md",
+    "docs/board.png",
+    "tests/*.mjs",
+    "bench/*.mjs",
+    "bench/results/*.json",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ],
   "scripts": {
     "test": "node --test --test-concurrency=3",
+    "check:pack": "node tests/pack.mjs",
     "stress": "node bench/contention.mjs",
     "bench": "node bench/run.mjs",
     "bench:touch": "node bench/run.mjs --touch-reference --workload large",
