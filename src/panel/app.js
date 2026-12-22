@@ -1,8 +1,13 @@
 const $ = (selector) => document.querySelector(selector);
 const nav = document.querySelectorAll("nav button");
-const key = location.hash.slice(1) || sessionStorage.getItem("board-key");
-if (key) sessionStorage.setItem("board-key", key);
+let key = location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
+try {
+  if (key) sessionStorage.setItem("board-key", key);
+  else key = sessionStorage.getItem("board-key");
+} catch {
+  // With browser storage disabled the link works until the page is reloaded.
+}
 const fields = {
   sessions: ["id", "harness", "task", "focus", "team", "repo"],
   claims: ["display", "holder", "mode"],
@@ -16,6 +21,7 @@ const empty = {
   forums: ["No one has posted to a forum."],
 };
 let view = "sessions";
+let selectedHolder = "";
 let data;
 let limit = 50;
 let paused = false;
@@ -117,14 +123,15 @@ function row(item, counts) {
 function render() {
   if (!data) return;
   const filter = $("input").value.trim().toLowerCase();
-  const items = data[view].filter(
-    (item) =>
-      !filter ||
-      fields[view].some((k) =>
-        String(item[k] ?? "")
-          .toLowerCase()
-          .includes(filter),
-      ),
+  const items = data[view].filter((item) =>
+    selectedHolder
+      ? item.holder === selectedHolder
+      : !filter ||
+        fields[view].some((k) =>
+          String(item[k] ?? "")
+            .toLowerCase()
+            .includes(filter),
+        ),
   );
   $("#count").textContent = items.length;
   const counts = new Map();
@@ -150,12 +157,13 @@ function render() {
   if (!events.length) $("#events").append(node("li", "New events will appear here."));
 }
 
-function switchView(button, filter = "") {
+function switchView(button, holder = "") {
   for (const item of nav) item.removeAttribute("aria-current");
   button.setAttribute("aria-current", "page");
   view = button.textContent.toLowerCase();
   $("#title").textContent = button.textContent;
-  $("input").value = filter;
+  selectedHolder = holder;
+  $("input").value = holder;
   $("input").placeholder = "Filter " + view;
   $("input").setAttribute("aria-label", "Filter " + view);
   limit = 50;
@@ -171,7 +179,10 @@ async function refresh() {
   if (paused || loading || document.hidden) return;
   loading = true;
   try {
-    const response = await fetch("/board", { headers: { authorization: "Bearer " + key } });
+    const response = await fetch("/board", {
+      headers: { authorization: "Bearer " + key },
+      signal: AbortSignal.timeout(15000),
+    });
     if (!response.ok) throw new Error("Open a fresh link with roster panel.");
     const next = await response.json();
     if (paused) return;
@@ -183,6 +194,7 @@ async function refresh() {
     if (previous !== fingerprint) render();
     previous = fingerprint;
   } catch {
+    if (paused) return;
     connection("Disconnected", "failed");
     $("#error").textContent = "Could not reach this board. Run roster panel to open a fresh link.";
     $("#error").hidden = false;
@@ -193,6 +205,7 @@ async function refresh() {
 
 for (const button of nav) button.onclick = () => switchView(button);
 $("input").oninput = () => {
+  selectedHolder = "";
   limit = 50;
   render();
 };
