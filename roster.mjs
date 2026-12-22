@@ -260,6 +260,7 @@ async function main() {
         session: f.session,
         hsid: f.hsid || f.session,
         harness: f.harness || "agent",
+        manual: f.manual || (command === "join" && pid === undefined),
         pid: pid ?? (f.manual || command === "join" ? undefined : process.ppid),
         cwd,
         task: command === "join" ? need("task", f.task) : f.task,

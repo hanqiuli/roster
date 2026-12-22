@@ -181,6 +181,30 @@ test("acknowledged claims, mail, dispatches and fencing survive sudden death wit
   assert.equal((await s.request("/board")).claims[0].epoch, next.epoch);
 });
 
+test("a manual rejoin detaches a still-running old process without surrendering the session", async (t) => {
+  const s = await agents(t);
+  const old = spawn(process.execPath, ["-e", "setInterval(()=>{},5000)"], { stdio: "ignore" });
+  const exited = once(old, "exit");
+  t.after(() => {
+    if (old.exitCode === null && !old.signalCode) old.kill();
+  });
+  const args = ["--session", "resumed"];
+  await s.cli("hello", ...args, "--pid", String(old.pid), "--task", "Old work");
+  await s.cli("join", ...args, "--manual", "--rejoin", "--task", "Continue manually");
+  const held = await s.request("/claim", { session: "resumed", key: "task:demo" });
+  old.kill();
+  await exited;
+  await s.request("/sweep", {});
+  const board = await s.request("/board");
+  const me = board.sessions.find((session) => session.id === "resumed");
+  assert(me);
+  assert.equal(me.pid, null);
+  assert.equal(me.task, "Continue manually");
+  assert.equal(board.claims[0].epoch, held.epoch);
+  await s.request("/claim", { session: "beta", key: "task:demo" }, 409);
+  await s.request("/hello", { session: "beta", manual: true, pid: process.pid }, 400);
+});
+
 test("a dead process loses its claims and manual rejoin forgets the old PID", async (t) => {
   const { request } = await agents(t);
   const child = spawn(process.execPath, ["-e", "setInterval(()=>{},5000)"], { stdio: "ignore" });

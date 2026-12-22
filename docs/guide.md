@@ -21,7 +21,8 @@ roster board
 ```
 
 `join` starts a manual session. It rejects an active name unless you pass
-`--rejoin`. `hello` without a name generates one. Sending the same harness
+`--rejoin`. Rejoining manually detaches the old PID while keeping the session's
+claims. `hello` without a name generates one. Sending the same harness
 name and stable conversation ID (`--hsid`) to `hello` resumes the session.
 Use a different ID per conversation. Names accept letters, digits, dots,
 hyphens, and underscores, up to 128 characters.

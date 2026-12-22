@@ -124,6 +124,7 @@ type Mode = { mode?: "quiet" | "turn" | "start"; terse?: boolean; after?: number
 type Hello = Mode &
   Partial<Actor> & {
     harness?: string;
+    manual?: boolean;
     pid?: number;
     hint?: string;
     task?: string;

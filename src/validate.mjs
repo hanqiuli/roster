@@ -14,6 +14,7 @@ export function validate(input, method) {
       "busy",
       "preserveBusy",
       "rejoin",
+      "manual",
       "terse",
       "mail",
       "checkMail",
@@ -21,6 +22,7 @@ export function validate(input, method) {
       if (key in input && typeof input[key] !== "boolean") return "Invalid boolean " + key;
     }
     if ("epoch" in input && (!Number.isSafeInteger(input.epoch) || input.epoch < 1)) return "Invalid epoch";
+    if (input.manual && input.pid != null) return "Choose a process ID or a manual session";
     if (input.from && input.session && input.from !== input.session) return "Session does not match sender";
   }
   for (const field of ["session", "from", "author"]) {

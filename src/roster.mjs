@@ -599,7 +599,7 @@ export const routes = {
         broadcastSSE("presence_update", { kind: "joined", session: s });
       }
     } else {
-      if (!isLive(s.id)) {
+      if (!isLive(s.id) || b.manual) {
         s.pid = null;
         s.pstart = null;
         s.tmux = null;
@@ -625,7 +625,7 @@ export const routes = {
         s.cwd = b.cwd;
         s.repo = repoRoot(b.cwd) || "";
       }
-      if (b.task && !s.task) s.task = b.task;
+      if (b.task && (b.manual || b.rejoin || !s.task)) s.task = b.task;
       if (b.sfile) s.sfile = b.sfile;
     }
     save();
@@ -650,11 +650,12 @@ export const routes = {
   },
 
   "POST /join": async (b) => {
+    if (!b.task?.trim()) return { code: 400, error: "Missing task" };
     const id = b.session;
     const existing = findByHarness(b.harness || "unknown", b.hsid || id);
     if (!b.rejoin && ((id && isLive(id)) || (existing && isLive(existing.id))))
       return { code: 409, error: "Session already active" };
-    const r = await routes["POST /hello"]({ ...b, hsid: b.hsid || id });
+    const r = await routes["POST /hello"]({ ...b, manual: b.manual ?? !b.pid, hsid: b.hsid || id });
     if (r.session && b.focus) state.sessions[r.session].focus = b.focus;
     return r;
   },
