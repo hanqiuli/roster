@@ -30,7 +30,7 @@ Use [the sandbox helper](tests/sandbox.mjs) to start disposable daemons.
 Register cleanup with the test runner, and use synthetic files and messages.
 Never point fixtures at an active profile. Run one suite with
 `node --test tests/service.test.mjs`. The CI matrix runs the suite on
-Linux, macOS and Windows.
+Linux (x64 and Arm64), macOS (Intel) and Windows.
 
 For a new host, test an allowed edit, a conflicting edit, a daemon outage,
 a resumed session and shutdown. For a change to resource parsing include

@@ -103,6 +103,9 @@ export function sandbox(location = root, extra = {}) {
     get url() {
       return url;
     },
+    get log() {
+      return stderr;
+    },
     get auth() {
       return auth;
     },

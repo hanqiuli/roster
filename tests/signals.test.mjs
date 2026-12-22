@@ -132,7 +132,7 @@ test(
   async (t) => {
     const s = sandbox();
     t.after(() => s.close());
-    const bin = join(s.dir, "fake-tmux.mjs");
+    const bin = join(s.dir, "fake-tmux");
     const log = join(s.dir, "sent");
     s.env.ROSTER_TMUX_WAKE = "1";
     s.env.ROSTER_TMUX_BIN = bin;
@@ -140,17 +140,19 @@ test(
     writeFileSync(
       bin,
       [
-        "#!/usr/bin/env node",
-        'import fs from "node:fs";',
-        "const args = process.argv.slice(4);",
-        'const pane = args[args.indexOf("-t") + 1];',
-        'const target = "prompt-" + pane;',
-        'if (args[0] === "display-message") console.log("' + pid + '|codex|0");',
-        'if (args[0] === "capture-pane") console.log("> " + (pane === "%2" ? "draft" : fs.existsSync(target) ? fs.readFileSync(target) : ""));',
-        'if (args[0] === "send-keys") {',
-        '  fs.appendFileSync("sent", pane + " " + args.at(-1) + "\\n");',
-        '  if (args.includes("-l")) fs.writeFileSync(target, args.at(-1));',
-        "}",
+        "#!/bin/sh",
+        "set -eu",
+        'case "$3" in',
+        '  display-message) echo "' + pid + '|codex|0" ;;',
+        "  capture-pane)",
+        '    printf "> "',
+        '    if [ "$7" = "%2" ]; then echo draft',
+        '    elif [ -f "prompt-$7" ]; then cat "prompt-$7"; fi ;;',
+        "  send-keys)",
+        '    if [ "$6" = "-l" ]; then echo "$7" > "prompt-$5"; shift_arg="$7"',
+        '    else shift_arg="$6"; fi',
+        '    echo "$5 $shift_arg" >> sent ;;',
+        "esac",
       ].join("\n"),
       { mode: 0o700 },
     );
@@ -167,11 +169,13 @@ test(
       });
     }
     for (let i = 0; i < 100; i++) {
-      if (existsSync(log) && readFileSync(log, "utf8").includes("Enter")) break;
+      if (existsSync(log) && readFileSync(log, "utf8").includes("Enter") && s.log.includes("user draft present"))
+        break;
       await delay(50);
     }
-    assert.equal(readFileSync(log, "utf8"), "%1 [roster dispatch] Check pending tasks.\n%1 Enter\n");
     const jobs = (await s.request("/dispatches")).dispatches;
+    assert(existsSync(log), s.log + " " + JSON.stringify(jobs));
+    assert.equal(readFileSync(log, "utf8"), "%1 [roster dispatch] Check pending tasks.\n%1 Enter\n", s.log);
     assert.equal(jobs.find((d) => d.to === "worker2").lastWakeReason, "user draft present");
     assert.equal(jobs.find((d) => d.to === "worker1").status, "queued");
   },
