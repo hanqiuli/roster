@@ -33,6 +33,11 @@ try {
   const imports = Object.keys(pkg.exports).map((key) => "import " + JSON.stringify(pkg.name + key.slice(1)));
   run(temp, "--input-type=module", "--eval", imports.join(";\n"));
   assert.equal(run(temp, join(installed, pkg.bin.roster), "--version").trim(), pkg.version);
+  const skill = join(installed, "skills", "roster");
+  for (const name of ["SKILL.md", "LICENSE", "agents/openai.yaml"]) {
+    assert(existsSync(join(skill, name)), name);
+  }
+  assert.equal(run(temp, join(skill, "scripts", "roster.mjs"), "--version").trim(), pkg.version);
   console.log(run(temp, join(installed, "examples", "handoff.mjs")).trim());
   console.log("Verified", pack.filename, "with", pack.files.length, "files");
 } finally {

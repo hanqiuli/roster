@@ -13,6 +13,16 @@ node examples/handoff.mjs
 npm run check:pack
 ```
 
+The [agent skill](skills/roster/SKILL.md) contains the runtime. The root
+CLI, daemon and integration files delegate to it. Keep the skill runnable
+when copied out of the repository. Use relative imports and Node built-ins.
+
+Run `npm run pack:skill` from a Git checkout to build `roster.skill` from
+the last commit. It is a ZIP archive with a single `roster/` folder.
+Uncommitted edits are excluded. Run `node skills/roster/scripts/roster.mjs demo`
+to test the working tree. Bump the version in `package.json`, the lockfile
+and [the bundled CLI](skills/roster/scripts/src/version.mjs) together.
+
 ## Where to make a change
 
 | Area | Entry points |

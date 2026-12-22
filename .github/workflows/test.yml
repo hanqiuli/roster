@@ -36,3 +36,13 @@ jobs:
       - run: node examples/handoff.mjs
       - run: node bench/run.mjs --touch-reference --workload small --rounds 1
       - run: npm run check:pack
+      - run: npm run pack:skill
+      - name: Test the standalone archive
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf roster.skill
+          else
+            unzip -q roster.skill
+          fi
+          node roster/scripts/roster.mjs demo --json
