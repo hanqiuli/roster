@@ -102,25 +102,8 @@ const server = createServer(async (req, res) => {
   if (auth !== "Bearer " + token && !readPanel) return fail(401, "Use the token in your private daemon.json");
   if (route === "GET /healthz") return send(200, { ok: true, pid: process.pid, seq: service.sequence(), version });
   if (route === "GET /events/sse") return service.stream(res);
-  if (route === "POST /shutdown") {
-    res.setHeader("connection", "close");
-    try {
-      closeProfile();
-    } catch (error) {
-      return fail(500, error.message);
-    }
-    server.close();
-    res.once("finish", () => process.exit(0));
-    return send(200, { ok: true, pid: process.pid });
-  }
-  if (route === "POST /panel") {
-    if (!panel || panel.expires < Date.now() + 60_000) {
-      panel = { key: randomBytes(32).toString("hex"), expires: Date.now() + 8 * 3600_000 };
-    }
-    return send(200, { url: "http://" + host + "/panel#" + panel.key, expires: panel.expires });
-  }
   const handler = service.routes[route];
-  if (!handler) return fail(404, "No such route");
+  if (!handler && route !== "POST /shutdown" && route !== "POST /panel") return fail(404, "No such route");
   let input;
   if (req.method === "GET") input = Object.fromEntries(url.searchParams);
   else {
@@ -135,10 +118,24 @@ const server = createServer(async (req, res) => {
   try {
     const error = validate(input, req.method);
     if (error) return fail(400, error);
+    if (stopping) return fail(503, "Daemon is restarting");
+    if (route === "POST /shutdown") {
+      res.setHeader("connection", "close");
+      closeProfile();
+      return send(200, { ok: true, pid: process.pid });
+    }
+    if (route === "POST /panel") {
+      if (!panel || panel.expires < Date.now() + 60_000) {
+        panel = { key: randomBytes(32).toString("hex"), expires: Date.now() + 8 * 3600_000 };
+      }
+      return send(200, { url: "http://" + host + "/panel#" + panel.key, expires: panel.expires });
+    }
     if (!service.checkSession(route, input)) return fail(404, "Unknown or ended session. Run hello first.");
     const result = readPanel ? service.panelBoard() : await handler(input, res);
-    if (immediate.has(route)) service.saveNow();
-    else service.flushClaims();
+    if (!stopping) {
+      if (immediate.has(route)) service.saveNow();
+      else service.flushClaims();
+    }
     if (typeof result === "string") return send(200, result, "text/markdown");
     return send(result?.code || 200, result);
   } catch (error) {
@@ -171,6 +168,10 @@ function closeProfile() {
   service.saveNow();
   if (JSON.parse(readFileSync(pointer, "utf8")).token === token) unlinkSync(pointer);
   stopping = true;
+  // 'finish' only hands bytes to the operating system. Wait for the sockets to close.
+  server.close(() => process.exit(0));
+  service.drain();
+  setTimeout(() => server.closeAllConnections(), 1500).unref();
 }
 
 function stop(reason) {
@@ -181,5 +182,4 @@ function stop(reason) {
     console.error(reason, error.message);
     process.exit(1);
   }
-  process.exit(0);
 }

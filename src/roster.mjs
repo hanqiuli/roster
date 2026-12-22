@@ -42,7 +42,8 @@ const { WAKE_HARNESSES, scheduleWake, wakeSweep, normTmux } = createWake({
   hasPendingWork,
 });
 
-const waiters = new Set(); // {check: () => payload|null, resolve, timer}
+let closing = false;
+const waiters = new Set();
 const sseClients = new Set(); // http.ServerResponse
 
 function broadcastSSE(eventName, payload) {
@@ -54,7 +55,7 @@ function broadcastSSE(eventName, payload) {
   }
 }
 
-setInterval(() => {
+const keepAlive = setInterval(() => {
   for (const res of [...sseClients]) {
     try {
       res.write(": keepalive\n\n");
@@ -124,6 +125,7 @@ function longPoll(check, waitMs, response) {
       waiters.delete(wake);
       clearTimeout(timer);
       response.off("close", cancel);
+      if (closing) response.setHeader("connection", "close");
       resolve(payload);
     }
     const cancel = () => wake(true);
@@ -201,6 +203,7 @@ function liveIds() {
 }
 
 function isLive(id) {
+  if (closing) return false;
   const s = state.sessions[id];
   return !!s && (s.status === "active" || s.status === "idle");
 }
@@ -262,9 +265,21 @@ function sweep() {
   save();
 }
 
-setInterval(sweep, setting("SWEEP_MS", 15_000, 50));
-if (WAKE_HARNESSES.size) setInterval(wakeSweep, 5_000);
-if (OMP_SESSIONS) setInterval(scanOmp, 60_000, state);
+const timers = [keepAlive, setInterval(sweep, setting("SWEEP_MS", 15_000, 50))];
+if (WAKE_HARNESSES.size) timers.push(setInterval(wakeSweep, 5_000));
+if (OMP_SESSIONS) timers.push(setInterval(scanOmp, 60_000, state));
+
+export function drain() {
+  closing = true;
+  for (const timer of timers) clearInterval(timer);
+  for (const wake of waiters) wake(true);
+  for (const res of sseClients) {
+    const socket = res.socket;
+    res.end();
+    socket?.end();
+  }
+  sseClients.clear();
+}
 sweep();
 scanOmp(state);
 

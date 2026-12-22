@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { sandbox } from "./sandbox.mjs";
@@ -18,6 +19,40 @@ test("only a visibly empty prompt can receive a wake notification", () => {
     "> [roster mail] Check incoming messages.",
   ])
     assert.notEqual(idlePrompt(draft).input, "");
+});
+
+test("control requests wait for the entire body and reject a malformed shutdown", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  await s.start();
+  const status = await new Promise((resolve, reject) => {
+    const req = httpRequest(s.url + "/shutdown", { method: "POST", headers: s.auth }, (res) => {
+      res.resume();
+      res.once("end", () => resolve(res.statusCode));
+    });
+    req.once("error", reject);
+    req.write("{");
+    setTimeout(() => req.end("bad}"), 50);
+  });
+  assert.equal(status, 400);
+  await s.request("/panel", [], 400);
+  assert((await s.request("/healthz")).ok);
+});
+
+test("shutdown finishes its response and drains open event streams and repeated connections", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  for (let i = 0; i < 4; i++) {
+    const { pid } = await s.start();
+    const events = await fetch(s.url + "/events/sse", { headers: s.auth, signal: AbortSignal.timeout(5000) });
+    assert.equal(events.status, 200);
+    const draining = events.text();
+    await s.request("/hello", { session: "monitor" });
+    const stopped = await s.request("/shutdown", {});
+    assert.deepEqual(stopped, { ok: true, pid });
+    assert.match(await draining, /event: snapshot/);
+    await s.waitForExit();
+  }
 });
 
 test("the event stream starts with a snapshot and publishes edits without polling", async (t) => {

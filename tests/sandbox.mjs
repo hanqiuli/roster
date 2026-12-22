@@ -67,15 +67,18 @@ export function sandbox(location = root, extra = {}) {
     });
     return stdout;
   }
-  async function stop() {
-    if (!child || child.exitCode !== null || child.signalCode) return;
-    const done = once(child, "exit");
-    if (process.platform === "win32") await request("/shutdown", {});
-    else child.kill("SIGTERM");
+  async function waitForExit() {
+    if (child.exitCode !== null || child.signalCode) return assert.equal(child.exitCode, 0, stderr);
     const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
-    const [code] = await done;
+    const [code] = await once(child, "exit");
     clearTimeout(timeout);
     assert.equal(code, 0, stderr);
+  }
+  async function stop() {
+    if (!child || child.exitCode !== null || child.signalCode) return;
+    if (process.platform === "win32") await request("/shutdown", {});
+    else child.kill("SIGTERM");
+    await waitForExit();
   }
   async function crash() {
     const done = once(child, "exit");
@@ -91,6 +94,7 @@ export function sandbox(location = root, extra = {}) {
     env,
     start,
     stop,
+    waitForExit,
     crash,
     pointer,
     request,
