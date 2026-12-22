@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { privateDir, stateDirectory } from "./src/config.mjs";
+import { validate } from "./src/validate.mjs";
+
+const dir = privateDir(stateDirectory());
+process.env.ROSTER_DIR = dir;
+const pointer = join(dir, "daemon.json");
+const token = randomBytes(32).toString("hex");
+const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url))).version;
+
+// Claim the profile before loading state. A concurrent starter cannot write a stale snapshot.
+const identity = process.platform === "win32" ? dir.toLowerCase() : dir;
+const port = 12000 + (createHash("sha256").update(identity).digest().readUInt32BE() % 36000);
+const host = "127.0.0.1:" + port;
+let service;
+let stopping = false;
+let panel;
+const immediate = new Set([
+  "POST /hello",
+  "POST /join",
+  "POST /leave",
+  "POST /post",
+  "POST /dispatch",
+  "POST /share",
+  "POST /unshare",
+  "POST /dispatch/accept",
+  "POST /dispatch/done",
+  "POST /ack",
+]);
+const assets = new Map([
+  ["/panel", ["index.html", "text/html"]],
+  ["/panel/app.js", ["app.js", "text/javascript"]],
+  ["/panel/icon.svg", ["icon.svg", "image/svg+xml"]],
+  ["/panel/style.css", ["style.css", "text/css"]],
+]);
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    let bytes = 0;
+    req.setEncoding("utf8");
+    req.on("data", (part) => {
+      bytes += Buffer.byteLength(part);
+      if (bytes > 1_000_000) resolve(null);
+      else raw += part;
+    });
+    req.on("end", () => {
+      if (bytes > 1_000_000) return;
+      try {
+        resolve(JSON.parse(raw || "{}"));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+const server = createServer(async (req, res) => {
+  const send = (status, data, type = "application/json") => {
+    if (res.destroyed) return;
+    const body = typeof data === "string" ? data : JSON.stringify(data);
+    res.statusCode = status;
+    res.setHeader("content-type", type + "; charset=utf-8");
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("x-content-type-options", "nosniff");
+    if (type === "text/html") {
+      res.setHeader("referrer-policy", "no-referrer");
+      res.setHeader(
+        "content-security-policy",
+        "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
+    }
+    res.end(body);
+  };
+  const fail = (status, error) => send(status, { code: status, error });
+  if (stopping || !service) return fail(503, "Daemon is restarting");
+  if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== "http://" + host)) {
+    return fail(403, "Local requests only");
+  }
+  let url;
+  try {
+    url = new URL(req.url, "http://" + host);
+  } catch {
+    return fail(400, "Invalid URL");
+  }
+  const route = req.method + " " + url.pathname;
+  if (req.method === "GET" && assets.has(url.pathname)) {
+    const [file, type] = assets.get(url.pathname);
+    try {
+      return send(200, readFileSync(new URL("./src/panel/" + file, import.meta.url), "utf8"), type);
+    } catch {
+      return fail(404, "Panel asset missing");
+    }
+  }
+  const auth = req.headers.authorization;
+  const readPanel = panel?.expires > Date.now() && auth === "Bearer " + panel.key && route === "GET /board";
+  if (auth !== "Bearer " + token && !readPanel) return fail(401, "Use the token in your private daemon.json");
+  if (route === "GET /healthz") return send(200, { ok: true, pid: process.pid, seq: service.sequence(), version });
+  if (route === "GET /events/sse") return service.stream(res);
+  if (route === "POST /shutdown") {
+    res.setHeader("connection", "close");
+    try {
+      closeProfile();
+    } catch (error) {
+      return fail(500, error.message);
+    }
+    server.close();
+    res.once("finish", () => process.exit(0));
+    return send(200, { ok: true, pid: process.pid });
+  }
+  if (route === "POST /panel") {
+    if (!panel || panel.expires < Date.now() + 60_000) {
+      panel = { key: randomBytes(32).toString("hex"), expires: Date.now() + 8 * 3600_000 };
+    }
+    return send(200, { url: "http://" + host + "/panel#" + panel.key, expires: panel.expires });
+  }
+  const handler = service.routes[route];
+  if (!handler) return fail(404, "No such route");
+  let input;
+  if (req.method === "GET") input = Object.fromEntries(url.searchParams);
+  else {
+    if (Number(req.headers["content-length"]) > 1_000_000) return fail(413, "Request too large");
+    try {
+      input = await readBody(req);
+    } catch {
+      return fail(400, "Invalid JSON");
+    }
+    if (input === null) return fail(400, "Expected a JSON object under 1 MB");
+  }
+  try {
+    const error = validate(input, req.method);
+    if (error) return fail(400, error);
+    if (!service.checkSession(route, input)) return fail(404, "Unknown or ended session. Run hello first.");
+    const result = readPanel ? service.panelBoard() : await handler(input, res);
+    if (immediate.has(route)) service.saveNow();
+    else service.flushClaims();
+    if (typeof result === "string") return send(200, result, "text/markdown");
+    return send(result?.code || 200, result);
+  } catch (error) {
+    console.error(route, error.message);
+    return fail(500, "Request failed. See daemon.log");
+  }
+});
+
+server.on("error", (error) => {
+  console.error(
+    error.code === "EADDRINUSE"
+      ? "Profile is already running or its local port is occupied. Check roster daemon status."
+      : error.message,
+  );
+  process.exitCode = 1;
+});
+server.listen(port, "127.0.0.1", async () => {
+  service = await import("./src/roster.mjs");
+  service.flushClaims();
+  const tmp = pointer + "." + process.pid + ".tmp";
+  writeFileSync(tmp, JSON.stringify({ port, pid: process.pid, started: Date.now(), version, token }), {
+    mode: 0o600,
+  });
+  renameSync(tmp, pointer);
+  console.log("rosterd ready on " + host);
+  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stop(sig));
+});
+
+function closeProfile() {
+  service.saveNow();
+  if (JSON.parse(readFileSync(pointer, "utf8")).token === token) unlinkSync(pointer);
+  stopping = true;
+}
+
+function stop(reason) {
+  if (stopping) return;
+  try {
+    closeProfile();
+  } catch (error) {
+    console.error(reason, error.message);
+    process.exit(1);
+  }
+  process.exit(0);
+}

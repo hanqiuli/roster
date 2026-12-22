@@ -1,0 +1,417 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light;
+  --ink: #17253e;
+  --muted: #566780;
+  --blue: #2055c9;
+  --line: #dbe3ef;
+  --paper: white;
+  --wash: #f4f7fb;
+  --green: #126652;
+  --amber: #945713;
+  font:
+    15px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--wash);
+}
+body,
+h1,
+h2,
+ol,
+p {
+  margin: 0;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+header {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.bar,
+main,
+footer {
+  max-width: 1280px;
+  width: calc(100% - 96px);
+  margin: auto;
+}
+.bar,
+nav,
+.brand,
+.controls,
+.heading,
+h1,
+footer,
+label,
+.identity {
+  display: flex;
+  align-items: center;
+}
+.bar {
+  gap: 6%;
+}
+.brand {
+  font-size: 24px;
+  font-weight: 770;
+  gap: 10px;
+  letter-spacing: -0.9px;
+}
+.brand svg,
+nav [aria-current],
+button:hover {
+  color: var(--blue);
+}
+nav {
+  gap: 25px;
+}
+nav button {
+  font-weight: 550;
+  color: var(--muted);
+  padding: 25px 1px 22px;
+  border-bottom: 3px solid transparent;
+}
+nav [aria-current] {
+  border-color: currentColor;
+}
+.controls {
+  margin-left: auto;
+  gap: 15px;
+}
+#connection,
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 530;
+  font-size: 13px;
+}
+#connection::before,
+.status::before {
+  content: "";
+  display: block;
+  height: 7px;
+  width: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.live,
+.active,
+.done,
+.accepted {
+  color: var(--green);
+}
+.failed,
+.queued,
+.paused,
+#error {
+  color: var(--amber);
+}
+#pause {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 265px;
+  gap: 5%;
+  padding: 46px 0;
+  min-height: 64vh;
+}
+.heading,
+footer {
+  justify-content: space-between;
+}
+.heading {
+  gap: 14px;
+  margin-bottom: 25px;
+}
+h1 {
+  font-size: 32px;
+  line-height: 1.3;
+  letter-spacing: -1px;
+  gap: 11px;
+}
+#count {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 21px;
+  letter-spacing: -0.3px;
+}
+label {
+  gap: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  color: var(--muted);
+}
+input {
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  width: 170px;
+  max-width: 100%;
+  font-size: 14px;
+  padding: 0;
+}
+input::placeholder {
+  color: var(--muted);
+}
+#rows {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+.row {
+  display: grid;
+  align-items: center;
+  gap: 20px;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 1.35fr) 95px;
+  padding: 21px 24px;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row:hover {
+  background: color-mix(in srgb, var(--blue) 3%, transparent);
+}
+.row > :last-child {
+  text-align: right;
+}
+.identity {
+  gap: 13px;
+}
+.avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+strong {
+  font-weight: 630;
+}
+.row strong {
+  font-size: 16px;
+  letter-spacing: -0.24px;
+}
+small {
+  font-size: 13px;
+  color: var(--muted);
+  display: block;
+  margin-top: 3px;
+}
+.row,
+li {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.row .meta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.resource {
+  grid-template-columns: minmax(0, 1.4fr) minmax(135px, 0.8fr) 95px;
+}
+.resource .identity {
+  font-size: 14px;
+}
+.resource .avatar {
+  width: 30px;
+  height: 30px;
+}
+.claimlink {
+  display: block;
+  color: var(--blue);
+  padding: 0;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.claimlink:hover {
+  text-decoration: underline;
+}
+code {
+  font:
+    14px/1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+#more {
+  padding: 12px 0;
+  color: var(--blue);
+}
+h2 {
+  font-size: 19px;
+  margin: 9px 0 26px;
+  letter-spacing: -0.4px;
+}
+ol {
+  list-style: none;
+  padding: 0;
+}
+li {
+  position: relative;
+  padding: 0 0 22px 21px;
+  font-size: 14px;
+}
+li::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+li:not(:last-child)::after {
+  content: "";
+  width: 1px;
+  background: var(--line);
+  position: absolute;
+  left: 3px;
+  top: 18px;
+  bottom: -2px;
+}
+li p {
+  color: var(--muted);
+  margin-top: 3px;
+}
+li time {
+  float: right;
+  margin-left: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+footer {
+  border-top: 1px solid var(--line);
+  padding: 19px 0 28px;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.empty {
+  padding: 45px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.empty code {
+  display: block;
+  margin-top: 12px;
+  color: var(--ink);
+}
+#error {
+  padding: 0 0 16px;
+}
+@media (max-width: 1060px) {
+  .bar,
+  main,
+  footer {
+    width: calc(100% - 48px);
+  }
+  main {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  ol {
+    columns: 2;
+    column-gap: 36px;
+  }
+  li {
+    break-inside: avoid;
+  }
+}
+@media (max-width: 740px) {
+  .bar,
+  main,
+  footer {
+    width: calc(100% - 32px);
+  }
+  .bar,
+  .heading {
+    flex-wrap: wrap;
+  }
+  .bar {
+    padding-top: 16px;
+  }
+  .brand {
+    font-size: 21px;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  nav button {
+    font-size: 14px;
+    padding: 17px 0 12px;
+  }
+  main {
+    padding: 25px 0;
+  }
+  h1 {
+    font-size: 27px;
+  }
+  .heading {
+    margin-bottom: 16px;
+  }
+  label,
+  input {
+    width: 100%;
+  }
+  .row {
+    padding: 17px;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .row > :nth-child(2) {
+    grid-column: span 2;
+    grid-row: 2;
+  }
+  ol {
+    columns: 1;
+  }
+  footer {
+    flex-wrap: wrap;
+  }
+  .avatar {
+    width: 34px;
+    height: 34px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #edf3ff;
+    --muted: #aebdd3;
+    --blue: #95bdff;
+    --green: #6cddba;
+    --line: #354662;
+    --paper: #1b2b45;
+    --wash: #122037;
+    --amber: #ffd392;
+  }
+}

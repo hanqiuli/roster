@@ -1,0 +1,26 @@
+{
+  "name": "@hanqiuli/roster",
+  "version": "1.0.0",
+  "description": "Coordinate local coding agents with resource claims, messaging, task dispatch and team forums.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:hanqiuli/roster",
+  "homepage": "https://github.com/hanqiuli/roster#readme",
+  "bugs": "https://github.com/hanqiuli/roster/issues",
+  "keywords": ["agents", "cli", "coordination", "local-first", "file-locks", "codex", "claude-code"],
+  "engines": { "node": ">=22" },
+  "bin": { "roster": "./roster.mjs" },
+  "exports": {
+    ".": "./src/client.mjs",
+    "./resources": "./src/resources.mjs",
+    "./hooks": "./src/hooks.mjs",
+    "./omp": "./integrations/omp.mjs"
+  },
+  "files": ["roster.mjs", "rosterd.mjs", "src", "integrations", "examples", "skills", "docs/*.md", "SECURITY.md"],
+  "scripts": {
+    "test": "node --test --test-concurrency=3",
+    "bench": "node bench/run.mjs",
+    "bench:touch": "node bench/run.mjs --touch-reference --workload large",
+    "bench:compare": "node bench/run.mjs --reference --workload large"
+  }
+}

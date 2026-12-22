@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Roster · Local board</title>
+    <link rel="icon" href="/panel/icon.svg" />
+    <link rel="stylesheet" href="/panel/style.css" />
+    <script type="module" src="/panel/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">
+          <svg aria-hidden="true" viewBox="0 0 32 32" width="31" height="31" fill="currentColor">
+            <path d="M2 4h18a4 4 0 0 1 4 4v2H2zM2 13h24a4 4 0 0 1 4 4v2H2zM2 22h12a4 4 0 0 1 4 4v2H2z" />
+          </svg>
+          Roster
+        </div>
+        <nav aria-label="Views">
+          <button aria-current="page">Sessions</button>
+          <button>Claims</button>
+          <button>Dispatches</button>
+          <button>Forums</button>
+        </nav>
+        <div class="controls">
+          <span id="connection" role="status">Connecting</span>
+          <button id="pause" aria-label="Pause updates" title="Pause updates">
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+              <path id="icon" d="M3 2h4v12H3zM9 2h4v12H9z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section>
+        <div class="heading">
+          <h1><span id="title">Sessions</span> <span id="count"></span></h1>
+          <label>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+            >
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="m12.5 12.5 5 5" />
+            </svg>
+            <input type="search" placeholder="Filter sessions" aria-label="Filter sessions" autocomplete="off" />
+          </label>
+        </div>
+        <p id="error" role="alert" hidden></p>
+        <div id="rows"></div>
+        <button id="more" hidden>Show more</button>
+      </section>
+      <aside>
+        <h2>Activity</h2>
+        <ol id="events"></ol>
+      </aside>
+    </main>
+    <footer>
+      <span>Local board · Read only</span>
+      <span id="time"></span>
+    </footer>
+  </body>
+</html>
