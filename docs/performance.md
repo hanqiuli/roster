@@ -106,14 +106,14 @@ unrounded medians. A ratio below one means the operation slowed down.
 
 ## Why timings change
 
-The [claim index](../src/claims.mjs) follows a path through its ancestors
+The [claim index](../skills/roster/scripts/src/claims.mjs) follows a path through its ancestors
 and visits the requested subtree. It skips unrelated siblings. A claim
 on the whole project can still visit every descendant. A reverse index
-handles cleanup for a departing session. The [forum index](../src/forums.mjs)
+handles cleanup for a departing session. The [forum index](../skills/roster/scripts/src/forums.mjs)
 retains metadata and byte offsets, then reads requested bodies from disk.
 Those indexes trade memory and initial indexing time for lower lookup cost.
 
-The [claim journal](../src/state.mjs) appends changes before a successful
+The [claim journal](../skills/roster/scripts/src/state.mjs) appends changes before a successful
 reply. The earlier implementation deferred writes. On small boards the
 new claim and release took 0.136 ms more per pair. Retaining that write
 protects a completed grant across a daemon crash. See the [storage

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Roster"
+  short_description: "Coordinate local agents and prevent overlapping edits"
+  default_prompt: "Use $roster to check which agents are active and who holds the files for this task."

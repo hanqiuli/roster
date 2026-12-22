@@ -28,7 +28,7 @@ try {
     }
   }
   for (const name of ["app.js", "icon.svg", "index.html", "style.css"]) {
-    assert(existsSync(join(installed, "src", "panel", name)), name);
+    assert(existsSync(join(installed, "skills", "roster", "scripts", "src", "panel", name)), name);
   }
   const imports = Object.keys(pkg.exports).map((key) => "import " + JSON.stringify(pkg.name + key.slice(1)));
   run(temp, "--input-type=module", "--eval", imports.join(";\n"));

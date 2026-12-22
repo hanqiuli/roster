@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { test } from "node:test";
-import { ClaimIndex, normKey, relation } from "../src/claims.mjs";
+import { ClaimIndex, normKey, relation } from "../skills/roster/scripts/src/claims.mjs";
 
 test("key aliases identify the same resource", () => {
   for (const group of [

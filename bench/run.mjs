@@ -20,11 +20,15 @@ const { values } = parseArgs({
 });
 const rounds = Number(values.rounds);
 assert(Number.isSafeInteger(rounds) && rounds > 0);
-const sides = { candidate: resolve(values.candidate) };
+function runtime(dir) {
+  const scripts = resolve(dir, "skills", "roster", "scripts");
+  return existsSync(join(scripts, "rosterd.mjs")) ? scripts : resolve(dir);
+}
+const sides = { candidate: runtime(values.candidate) };
 const touchOnly = values["touch-reference"];
 assert([values.baseline, values.reference, touchOnly].filter(Boolean).length <= 1, "Choose one comparison");
 if (values.reference || touchOnly) sides.baseline = linearReference(sides.candidate, touchOnly);
-if (values.baseline) sides.baseline = resolve(values.baseline);
+if (values.baseline) sides.baseline = runtime(values.baseline);
 const names = Object.keys(sides);
 function fingerprint(dir) {
   const files = ["roster.mjs", "rosterd.mjs"];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { pathsInToolInput, resourcesInCommand, toolResources } from "../src/resources.mjs";
+import { pathsInToolInput, resourcesInCommand, toolResources } from "../skills/roster/scripts/src/resources.mjs";
 
 const cwd = join(tmpdir(), "roster demo");
 const at = (...files) => files.map((file) => join(cwd, file));

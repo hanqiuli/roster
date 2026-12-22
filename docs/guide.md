@@ -40,8 +40,9 @@ in its ancestry. Specify a name when several processes share a shell.
 
 ### Usernames
 
-New sessions get a first name such as `alex` or `sam`. A number keeps names
-distinct, even while an earlier session's mailbox is retained. Roster never
+New sessions get an unused first name such as `alex` or `sam`. When every
+name is taken, Roster adds a number. It reserves earlier sessions' names
+while it retains their mailboxes. Roster never
 needs your operating system username. Use `--hint reviewer` to request a
 name when it is free. Use `join --session reviewer --task "Review changes"`
 to require that exact name and reject an active conflict.

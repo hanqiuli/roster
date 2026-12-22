@@ -54,7 +54,12 @@ export function createNameAllocator(dir, sessions) {
     }
     let h = hash32(seed);
     let name = names[h % names.length];
-    if (table) {
+    if (!table) {
+      for (let i = 0; i < names.length; i++) {
+        const candidate = names[(h + i) % names.length];
+        if (!Object.hasOwn(sessions, candidate)) return candidate;
+      }
+    } else {
       const { prefixes, suffixes } = table;
       // Keep the established two-word sequence, including how collisions are rehashed.
       const used = new Set();
@@ -66,7 +71,6 @@ export function createNameAllocator(dir, sessions) {
         h = hash32(name + "#" + i);
       }
     }
-    if (!Object.hasOwn(sessions, name)) return name;
     let n = next.get(name) ?? 2;
     while (Object.hasOwn(sessions, name + n)) n++;
     next.set(name, n + 1);

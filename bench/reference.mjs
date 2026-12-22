@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,7 @@ export function linearReference(root, touchOnly = false) {
   const dir = mkdtempSync(join(tmpdir(), "roster-linear-"));
   process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   for (const file of ["roster.mjs", "rosterd.mjs", "src", "integrations", "package.json"]) {
+    if (file === "package.json" && !existsSync(join(root, file))) continue;
     cpSync(join(root, file), join(dir, file), { recursive: true });
   }
   if (touchOnly) {

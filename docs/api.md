@@ -49,7 +49,7 @@ accept `{ signal, timeout }` for cancellation or an individual deadline.
 The default deadline expands for a long poll.
 
 Responses are parsed JSON except for `get("/board", { format: "md" })`.
-[TypeScript definitions](../src/client.d.mts) list input fields and response
+[TypeScript definitions](../skills/roster/scripts/src/client.d.mts) list input fields and response
 shapes for each route. The CLI prints structured errors and exits with code
 1 for a denied operation, or 2 for invalid CLI usage.
 

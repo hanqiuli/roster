@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNameAllocator } from "../src/names.mjs";
+import { createNameAllocator } from "../skills/roster/scripts/src/names.mjs";
 import { sandbox } from "./sandbox.mjs";
 
 function profile(t) {
@@ -22,11 +22,29 @@ test("default usernames are plain first names and collisions never reuse retaine
   const { session } = await hello();
   assert.match(session, /^[a-z]+$/);
   await s.request("/leave", { session });
-  await s.request("/hello", { session: session + "2" });
-  assert.equal((await hello()).session, session + "3");
+  const second = (await hello()).session;
+  assert.match(second, /^[a-z]+$/);
+  assert.notEqual(second, session);
   await s.stop();
   await s.start();
-  assert.equal((await hello()).session, session + "4");
+  const third = (await hello()).session;
+  assert.match(third, /^[a-z]+$/);
+  assert(![session, second].includes(third));
+});
+
+test("a full username pool disambiguates with numbers and respects existing numbered sessions", (t) => {
+  const s = profile(t);
+  const sessions = Object.create(null);
+  const allocate = createNameAllocator(s.dir, sessions);
+  const base = allocate("same project");
+  sessions[base + "2"] = {};
+  for (let i = 0; i < 1000; i++) {
+    const id = allocate("same project");
+    assert.match(id, /^[a-z]+[0-9]*$/);
+    assert(!Object.hasOwn(sessions, id));
+    sessions[id] = {};
+  }
+  assert(Object.hasOwn(sessions, base + "3"));
 });
 
 test("manual usernames take precedence over hints and generated names", async (t) => {

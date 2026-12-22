@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createClient } from "../src/client.mjs";
+import { createClient } from "../skills/roster/scripts/src/client.mjs";
 import { participant } from "../integrations/session.mjs";
 import { registerOmp } from "../integrations/omp.mjs";
 import { root, sandbox } from "./sandbox.mjs";
-import { runHook } from "../src/hooks.mjs";
+import { runHook } from "../skills/roster/scripts/src/hooks.mjs";
 
 function run(box, file, input, args = [], extra = {}) {
   const result = spawnSync(process.execPath, [join(root, "integrations", file), ...args], {
@@ -337,7 +337,7 @@ test("omp shutdown waits for an in-flight registration and does not leak the ses
 
 test("status lines read local hook state, clamp context usage and answer newline-delimited MCP", async (t) => {
   const box = profile(t);
-  const { saveHookState } = await import("../src/hooks.mjs");
+  const { saveHookState } = await import("../skills/roster/scripts/src/hooks.mjs");
   for (const host of ["agy", "claude", "codex"]) saveHookState(box.dir, host, "sample", { session: "green-bird" });
   const plain = run(
     box,

@@ -5,7 +5,7 @@ import { request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { sandbox } from "./sandbox.mjs";
-import { idlePrompt } from "../src/wake.mjs";
+import { idlePrompt } from "../skills/roster/scripts/src/wake.mjs";
 
 test("only a visibly empty prompt can receive a wake notification", () => {
   const div = "─".repeat(32);

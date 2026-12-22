@@ -17,13 +17,13 @@ npm run check:pack
 
 | Area | Entry points |
 | --- | --- |
-| CLI and typed client | [roster.mjs](roster.mjs), [client](src/client.mjs), [types](src/client.d.mts) |
-| Local HTTP, tokens and profile discovery | [rosterd.mjs](rosterd.mjs), [config](src/config.mjs) |
-| Sessions, mail, dispatch and events | [roster](src/roster.mjs), [presence](src/presence.mjs) |
-| Resource parsing, overlap checks and edit grants | [claims](src/claims.mjs), [leases](src/leases.mjs) |
-| Snapshots, journals and forum storage | [state](src/state.mjs), [forums](src/forums.mjs) |
-| Host integration | [adapters](docs/adapters.md), [hooks](src/hooks.mjs), [tool inputs](src/resources.mjs) |
-| Local board | [panel](src/panel), [board data](src/board.mjs) |
+| CLI and typed client | [roster.mjs](roster.mjs), [client](skills/roster/scripts/src/client.mjs), [types](skills/roster/scripts/src/client.d.mts) |
+| Local HTTP, tokens and profile discovery | [rosterd.mjs](rosterd.mjs), [config](skills/roster/scripts/src/config.mjs) |
+| Sessions, mail, dispatch and events | [roster](skills/roster/scripts/src/roster.mjs), [presence](skills/roster/scripts/src/presence.mjs) |
+| Resource parsing, overlap checks and edit grants | [claims](skills/roster/scripts/src/claims.mjs), [leases](skills/roster/scripts/src/leases.mjs) |
+| Snapshots, journals and forum storage | [state](skills/roster/scripts/src/state.mjs), [forums](skills/roster/scripts/src/forums.mjs) |
+| Host integration | [adapters](docs/adapters.md), [hooks](skills/roster/scripts/src/hooks.mjs), [tool inputs](skills/roster/scripts/src/resources.mjs) |
+| Local board | [panel](skills/roster/scripts/src/panel), [board data](skills/roster/scripts/src/board.mjs) |
 
 ## Testing a change
 

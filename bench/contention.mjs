@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { sandbox } from "../tests/sandbox.mjs";
-import { createClient } from "../src/client.mjs";
+import { createClient } from "../skills/roster/scripts/src/client.mjs";
 
 // Real clients compete for overlapping two-file edits. Kill the daemon only
 // after an acknowledged write, then verify state from the existing clients.
