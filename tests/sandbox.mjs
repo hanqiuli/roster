@@ -70,9 +70,9 @@ export function sandbox(location = root, extra = {}) {
   async function waitForExit() {
     if (child.exitCode !== null || child.signalCode) return assert.equal(child.exitCode, 0, stderr);
     const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
-    const [code] = await once(child, "exit");
+    const [code, signal] = await once(child, "exit");
     clearTimeout(timeout);
-    assert.equal(code, 0, stderr);
+    assert.equal(code, 0, signal ? "Daemon exited on " + signal + " " + stderr : stderr);
   }
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode) return;

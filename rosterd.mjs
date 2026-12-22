@@ -169,9 +169,9 @@ server.listen(0, "127.0.0.1", async () => {
       mode: 0o600,
     },
   );
+  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stop(sig));
   renameSync(tmp, pointer);
   console.log("rosterd ready on " + host);
-  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stop(sig));
 });
 
 function closeProfile() {

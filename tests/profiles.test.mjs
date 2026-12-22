@@ -1,12 +1,33 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, realpathSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { sandbox, root } from "./sandbox.mjs";
+
+test(
+  "a discovered daemon can handle SIGTERM even while its readiness log is blocked",
+  {
+    skip: process.platform === "win32",
+  },
+  async (t) => {
+    const s = sandbox();
+    t.after(() => s.close());
+    const slowLog = join(s.dir, "slow-log.mjs");
+    writeFileSync(
+      slowLog,
+      "console.log = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);",
+    );
+    await s.start(["--import", pathToFileURL(slowLog).href]);
+    await s.stop();
+    assert(!existsSync(join(s.dir, "daemon.json")));
+    assert(!existsSync(join(s.dir, "daemon.lock")));
+  },
+);
 
 test("the profile can start when another program has its old fixed port", async (t) => {
   const s = sandbox();
