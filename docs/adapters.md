@@ -61,10 +61,6 @@ Register `integrations/antigravity.mjs` for camelCase hook payloads in
       "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch|run_command",
       "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
     }],
-    "PostToolUse": [{
-      "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch",
-      "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
-    }],
     "Stop": [
       { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
     ]
@@ -83,10 +79,10 @@ transcript to the daemon. It injects briefs and mail before an invocation and
 acknowledges delivery after writing the hook response. An idle turn can
 continue once for pending mail or dispatches.
 
-File edits are claimed together before a tool runs. The adapter releases
-automatic claims after each tool or on stop. Explicit claims survive those
-events. A host that emits `SessionEnd` can use the same command there to leave
-immediately.
+File edits are claimed together before a tool runs. Parallel calls may edit
+the same file, so the adapter holds automatic claims until `Stop` at the end
+of the turn. Explicit claims survive that event. A host that emits
+`SessionEnd` can use the same command there to leave immediately.
 
 ## omp
 
@@ -110,7 +106,10 @@ A top-level session registers its process, title and current todo. Use
 `/roster` in omp to read the board. Child shells inherit `ROSTER_SESSION`.
 In interactive terminals, the adapter waits for mail and dispatches and hands
 them to omp as asides. Delivery can repeat if the host exits before the
-acknowledgment reaches the daemon. Piped sessions get a shorter, hidden brief.
+acknowledgment reaches the daemon. Piped sessions get a shorter, hidden
+brief and pending work. They acknowledge delivery at turn end or on the
+next agent start. If a session exits before either event, pending work can
+be delivered again.
 
 The `hub list` result includes live roster peers. A direct `hub send` falls
 back to roster only when the host reports an unknown agent and the target
@@ -173,7 +172,10 @@ Use a distinct, stable `hsid` for each real conversation. The daemon checks
 all files in a single request and rejects conflicting edits with HTTP 409.
 Handle failures before invoking the tool. The built-in hooks deny conflicts
 and let work continue with a warning if the daemon is unreachable. Set
-`ROSTER_STRICT=1` to deny recognized file writes during an outage.
+`ROSTER_STRICT=1` to deny recognized file writes during an outage or when
+the adapter cannot determine every file in an edit. Custom adapters can
+pass `{ strict: true }` as the fourth argument to `toolResources` and
+handle the resulting `TypeError` before running a tool.
 `ROSTER_DISABLE=1` disables participation in the adapters.
 
 The extractor reads file arguments and patch headers, including both paths

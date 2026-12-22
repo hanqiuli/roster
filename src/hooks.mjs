@@ -5,6 +5,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { participant } from "../integrations/session.mjs";
 import { createClient } from "./client.mjs";
 import { privateDir } from "./config.mjs";
+import { isWriteTool } from "./resources.mjs";
 
 function hookPath(dir, harness, sid) {
   const name = createHash("sha256")
@@ -15,7 +16,8 @@ function hookPath(dir, harness, sid) {
 
 export function loadHookState(dir, harness, sid) {
   try {
-    return JSON.parse(readFileSync(hookPath(dir, harness, sid), "utf8"));
+    const state = JSON.parse(readFileSync(hookPath(dir, harness, sid), "utf8"));
+    return state && typeof state === "object" && !Array.isArray(state) ? state : {};
   } catch {
     return {};
   }
@@ -94,7 +96,25 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   }
   const event = p.hook_event_name;
   const sid = p.session_id || p.agent_id;
-  if (!event || !sid || (p.agent_id && p.agent_id !== p.session_id)) return;
+  if (
+    !event ||
+    (p.agent_id && p.session_id && p.agent_id !== p.session_id) ||
+    p.is_subagent ||
+    p.parent_session_id
+  )
+    return;
+  if (!sid) {
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(p.tool_name, p.tool_input)) {
+      await emit({
+        hookSpecificOutput: {
+          hookEventName: event,
+          permissionDecision: "deny",
+          permissionDecisionReason: "roster: Cannot guard an edit without a session ID.",
+        },
+      });
+    }
+    return;
+  }
   const cwd = p.cwd || process.cwd();
   const state = loadHookState(client.dir, harness, sid);
   const save = (patch) => saveHookState(client.dir, harness, sid, patch);
@@ -115,8 +135,11 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     state.session,
   );
   if (event === "SessionEnd") {
-    if (peer.id) await peer.post("/leave", { note: p.reason });
-    removeHookState(client.dir, harness, sid);
+    try {
+      if (peer.id) await peer.post("/leave", { note: p.reason });
+    } finally {
+      removeHookState(client.dir, harness, sid);
+    }
     return;
   }
   if (event === "Stop") {
@@ -147,14 +170,15 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     if (denial) {
       result.permissionDecision = "deny";
       result.permissionDecisionReason = "roster: " + denial;
+      return emit({ hookSpecificOutput: result });
     }
     if (warnings?.length) context.push(...warnings);
   } else if (event !== "PostToolUse") return;
 
-  // Failure to retrieve mail must never discard a denial.
+  // A failed mail check must never block a tool.
   const mail = await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);
   if (mail?.text) context.push(mail.text);
-  if (!context.length && !result.permissionDecision) return;
+  if (!context.length) return;
   if (context.length) result.additionalContext = context.join("\n");
   await emit({ hookSpecificOutput: result, ...(start && { systemMessage: "Roster session " + peer.id }) });
   if (mail?.text) await peer.ack(mail);

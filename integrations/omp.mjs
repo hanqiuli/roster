@@ -65,7 +65,7 @@ async function deliverMail(pi, peer, signal) {
           { customType: "roster.mail", content: mail.text, display: true },
           { deliverAs: "aside" },
         );
-        await peer.ack(mail);
+        if (!signal.aborted) await peer.ack(mail);
       }
       backoff = 1000;
     } catch {
@@ -89,7 +89,7 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
       if (previous === undefined) delete process.env.ROSTER_SESSION;
       else process.env.ROSTER_SESSION = previous;
     }
-    if (peer.id) await peer.post("/leave", { note: "session ended" }).catch(log);
+    await peer.post("/leave", { note: "session ended" }).catch(log);
   }
 
   pi.on("session_start", async (_, ctx) => {
@@ -124,6 +124,8 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
       (reply) => {
         if (!stop.signal.aborted) process.env.ROSTER_SESSION = reply.session;
       },
+      undefined,
+      stop.signal,
     );
     const session = (current = {
       peer,
@@ -139,17 +141,27 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
       pending: "",
     });
     try {
-      const result = await peer.hello({ mode: "start", mail: !push, terse: !interactive });
+      const result = await peer.hello({ mode: "start", mail: false, terse: !interactive });
       session.seq = result.seq;
       session.pending = result.text;
     } catch (error) {
       log(error);
     }
+    if (current !== session) return;
     if (push) void deliverMail(pi, peer, stop.signal);
     ctx.setInterval(() => {
       if (current === session) void peer.post("/beat", { mode: "quiet" }).catch(log);
     }, 120_000);
   });
+
+  // A returned context message may still be dropped before the host starts a turn.
+  // Defer acknowledgment until a later host event confirms delivery.
+  async function acknowledge(session) {
+    if (!session.awaitingAck) return;
+    const mail = session.awaitingAck;
+    await session.peer.ack(mail);
+    if (session.awaitingAck === mail) session.awaitingAck = undefined;
+  }
 
   pi.on("before_agent_start", async () => {
     if (!current) return;
@@ -161,19 +173,34 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
         after: session.seq,
         mode: "turn",
         terse: session.interactive ? 0 : 1,
-        mail: session.push ? 0 : 1,
+        mail: 0,
       });
       session.seq = brief.seq;
       text = [text, brief.text].filter(Boolean).join("\n");
     } catch (error) {
       log(error);
     }
-    if (text) return { message: { customType: "roster", content: text, display: session.interactive } };
+    if (!session.push) {
+      try {
+        await acknowledge(session);
+        const mail = await session.peer.get("/mail", { queuedOnly: 1 });
+        if (mail.text) {
+          text = [text, mail.text].filter(Boolean).join("\n");
+          session.awaitingAck = mail;
+        }
+      } catch (error) {
+        log(error);
+      }
+    }
+    if (current === session && text)
+      return { message: { customType: "roster", content: text, display: session.interactive } };
   });
 
   pi.on("turn_end", async (_, ctx) => {
     if (!current) return;
     const session = current;
+    await acknowledge(session).catch(log);
+    if (current !== session) return;
     async function syncName() {
       const task = session.title();
       if (current !== session || !task || task === session.task) return;

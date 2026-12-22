@@ -19,23 +19,32 @@ function withoutSelectors(file) {
   return file.slice(0, end);
 }
 
-export function pathsInToolInput(tool, input, cwd) {
+export function isWriteTool(tool, input) {
+  return WRITE_TOOL.test(String(tool).replace(/^functions\./, "")) && !/^(?:view|read)$/i.test(input?.command);
+}
+
+export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
   tool = String(tool).replace(/^functions\./, "");
-  if (!WRITE_TOOL.test(tool) || !input || /^(?:view|read)$/i.test(input.command)) return [];
+  if (!isWriteTool(tool, input)) return [];
+  input ??= {};
   const paths = new Set();
+  const invalid = () => {
+    if (strict) throw new TypeError("Unrecognized file path in edit");
+  };
   function add(file, literal = false) {
-    if (typeof file !== "string" || !file || file.includes("\0")) return;
+    if (typeof file !== "string" || !file || file.includes("\0")) return invalid();
     if (!literal) file = withoutSelectors(file);
     if (file.startsWith("file://")) {
       try {
         file = fileURLToPath(file);
       } catch {
-        return;
+        return invalid();
       }
-    } else if (file.includes("://")) return;
+    } else if (file.includes("://")) return invalid();
     if (file === "~" || file.startsWith("~/")) file = join(homedir(), file.slice(1));
     if (isAbsolute(file)) paths.add(resolve(file));
     else if (file && cwd && isAbsolute(cwd)) paths.add(resolve(cwd, file));
+    else invalid();
   }
 
   for (const key of [
@@ -44,21 +53,27 @@ export function pathsInToolInput(tool, input, cwd) {
     "notebook_path",
     "notebookPath",
     "target_file",
+    "targetFile",
     "Path",
     "TargetFile",
   ]) {
-    add(input[key], true);
+    if (input[key] != null) add(input[key], true);
   }
-  add(input.path, !/^(?:edit|ast_edit|multiedit)$/i.test(tool));
+  if (input.path != null) add(input.path, !/^(?:edit|ast_edit|multiedit)$/i.test(tool));
   if (/^(move|rename)_file$/i.test(tool)) {
-    for (const key of ["source", "destination", "new_path", "old_path"]) add(input[key], true);
+    for (const key of ["source", "destination", "old_path", "new_path", "oldPath", "newPath"]) {
+      if (input[key] != null) add(input[key], true);
+    }
   }
   if (Array.isArray(input.paths)) for (const file of input.paths) add(file);
-  const body = typeof input === "string" ? input : (input.input ?? input.patch);
+  else if (input.paths != null) invalid();
+  const body =
+    typeof input === "string" ? input : (input.input ?? input.patch ?? input.patchText ?? input.patch_text);
   if (typeof body === "string" && (!paths.size || /^apply_patch$/i.test(tool))) {
     const patch = /^apply_patch$/i.test(tool) && /^\*\*\* /m.test(body);
     for (const match of body.matchAll(patch ? PATCH_HEADER : EDIT_SECTION)) add(match[1].trim(), patch);
   }
+  if (!paths.size || (/^(move|rename)_file$/i.test(tool) && paths.size < 2)) invalid();
   return [...paths];
 }
 
@@ -98,8 +113,8 @@ export function resourcesInCommand(command) {
   return [...keys];
 }
 
-export function toolResources(tool, input, cwd) {
-  const files = pathsInToolInput(tool, input, cwd).map((file) => "file:" + file);
+export function toolResources(tool, input, cwd, options) {
+  const files = pathsInToolInput(tool, input, cwd, options).map((file) => "file:" + file);
   const keys = SHELL_TOOL.test(String(tool).replace(/^functions\./, ""))
     ? resourcesInCommand(input?.command ?? input?.cmd ?? input?.CommandLine ?? input)
     : [];

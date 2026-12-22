@@ -1,30 +1,50 @@
-import { toolResources } from "../src/resources.mjs";
+import { isWriteTool, toolResources } from "../src/resources.mjs";
 
 // Rejoin only on a definite session miss. A timeout may mean a write succeeded.
 const recoverable = new Set(["/beat", "/brief", "/guard", "/idle", "/mail"]);
 
-export function participant(client, hsid, describe, joined, session) {
+export function participant(client, hsid, describe, joined, session, signal) {
+  let joining;
   async function hello(options = {}) {
-    const result = await client.post("/hello", {
-      ...describe(),
-      hsid,
-      mode: "quiet",
-      mail: false,
-      ...options,
-    });
-    session = result.session;
-    joined(result);
-    return result;
+    signal?.throwIfAborted();
+    if (joining) return joining;
+    joining = client
+      .post("/hello", {
+        ...describe(),
+        hsid,
+        mode: "quiet",
+        mail: false,
+        ...options,
+      })
+      .then((result) => {
+        session = result.session;
+        joined(result);
+        return result;
+      });
+    try {
+      return await joining;
+    } finally {
+      joining = undefined;
+    }
   }
 
   async function request(method, route, body, options) {
-    if (!session) await hello();
+    if (route === "/leave") {
+      // A shutdown can arrive while /hello is still in flight.
+      if (joining) await joining;
+      if (!session) return;
+    } else {
+      signal?.throwIfAborted();
+      if (!session) await hello();
+      signal?.throwIfAborted();
+    }
     const send = () => client[method](route, { ...body, session, hsid }, options);
     try {
       return await send();
     } catch (error) {
       if (error.status !== 404 || !recoverable.has(route) || options?.signal?.aborted) throw error;
       await hello();
+      signal?.throwIfAborted();
       return send();
     }
   }
@@ -34,11 +54,14 @@ export function participant(client, hsid, describe, joined, session) {
 
   async function guard(tool, input, cwd) {
     let files, keys;
+    const strict = process.env.ROSTER_STRICT === "1";
     try {
-      ({ files, keys } = toolResources(tool, input, cwd));
+      ({ files, keys } = toolResources(tool, input, cwd, { strict }));
+      if (!files.length && isWriteTool(tool, input))
+        return { warnings: ["Roster could not identify the edit path."] };
     } catch {
       const message = "Roster could not identify the requested resources.";
-      return process.env.ROSTER_STRICT === "1" ? { denial: message } : { warnings: [message] };
+      return strict ? { denial: message } : { warnings: [message] };
     }
     if (!files.length && !keys.length) return {};
     let result;
@@ -50,7 +73,7 @@ export function participant(client, hsid, describe, joined, session) {
       }
       if (error.status !== 409) {
         const message = "Roster could not check the requested resources.";
-        if (files.length && process.env.ROSTER_STRICT === "1") return { denial: message };
+        if (files.length && strict) return { denial: message };
         return { warnings: [message] };
       }
       result = { ...error.data, granted: false };

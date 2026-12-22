@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "../src/client.mjs";
 import { participant } from "../integrations/session.mjs";
 import { registerOmp } from "../integrations/omp.mjs";
 import { root, sandbox } from "./sandbox.mjs";
+import { runHook } from "../src/hooks.mjs";
 
 function run(box, file, input, args = [], extra = {}) {
   const result = spawnSync(process.execPath, [join(root, "integrations", file), ...args], {
@@ -214,7 +215,11 @@ test("Antigravity handles actual stdin events, protects peers and preserves expl
   await box.request("/release", { session, key });
   assert.equal(event("PreToolUse", edit).decision, "allow");
   assert.equal((await box.request("/board")).claims[0].holder, name);
+  assert.equal(event("PreToolUse", edit).decision, "allow");
   event("PostToolUse", edit);
+  await box.request("/guard", { session, files: [key] }, 409);
+  event("PostToolUse", edit);
+  event("Stop");
   assert.equal((await box.request("/board")).claims.length, 0);
   await box.request("/claim", { session: name, key });
   event("PreToolUse", edit);
@@ -224,9 +229,110 @@ test("Antigravity handles actual stdin events, protects peers and preserves expl
   const stop = event("Stop");
   assert.equal(stop.decision, "continue");
   assert.match(stop.reason, /mail at stop/);
+  assert.equal((await box.request("/board")).claims[0].holder, name);
   assert.equal((await box.request("/mail?session=" + name)).messages.length, 0);
   event("SessionEnd");
   assert.equal((await box.request("/board")).claims.length, 0);
+});
+
+test("strict mode blocks unidentified writes, including a failed hook state save", async (t) => {
+  const box = profile(t);
+  await box.start();
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  process.env.ROSTER_STRICT = "1";
+  const client = createClient({ dir: box.dir, autoStart: false });
+  writeFileSync(join(box.dir, "hooks"), "unusable path");
+  const edit = {
+    hook_event_name: "PreToolUse",
+    tool_name: "Write",
+    tool_input: { file_path: "a.txt" },
+    cwd: box.dir,
+  };
+  for (const host of ["claude", "codex"]) {
+    const event = { ...edit, session_id: "top" };
+    const attempt = async (payload) => {
+      const replies = [];
+      await runHook(host, payload, client, (reply) => replies.push(reply));
+      return replies.map((r) => r.hookSpecificOutput?.permissionDecision);
+    };
+    assert.deepEqual(await attempt(edit), ["deny"]);
+    assert.deepEqual(await attempt(event), ["deny"]);
+    assert.deepEqual(await attempt({ ...event, tool_input: {} }), ["deny"]);
+    assert.deepEqual(await attempt({ ...event, agent_id: "child" }), []);
+  }
+  const agy = { hookEventName: "PreToolUse", toolCall: { name: "write_to_file", args: { TargetFile: "a" } } };
+  const strict = { ROSTER_STRICT: "1" };
+  assert.equal(JSON.parse(run(box, "antigravity.mjs", agy, [], strict)).decision, "deny");
+});
+
+test("Antigravity still leaves a registered session after its presence lock disappears", async (t) => {
+  const box = profile(t);
+  await box.start();
+  const event = (hookEventName) =>
+    run(box, "antigravity.mjs", {
+      hookEventName,
+      conversationId: "fake",
+      transcriptPath: join(box.dir, "brain", "fake", ".system_generated", "logs", "transcript.jsonl"),
+    });
+  event("SessionStart");
+  assert.equal((await box.request("/peers")).sessions.length, 1);
+  mkdirSync(join(box.dir, "presence"));
+  event("SessionEnd");
+  assert.equal((await box.request("/peers")).sessions.length, 0);
+});
+
+test("piped omp delivers mail and dispatches once and waits for a turn before acknowledging", async (t) => {
+  const box = profile(t);
+  await box.start();
+  const { session } = await box.request("/hello", { session: "sender" });
+  const handlers = ompHost(t, createClient({ dir: box.dir, autoStart: false }));
+  await handlers.session_start({}, ctx);
+  const to = process.env.ROSTER_SESSION;
+  await handlers.session_shutdown();
+  await box.request("/post", { session, to, body: "incoming text" });
+  const { id } = await box.request("/dispatch", { session, to, title: "Task", body: "help me" });
+  const pending = () => box.request("/mail?queuedOnly=1&session=" + to);
+  await handlers.session_start({}, ctx);
+  assert.equal((await pending()).messages.length, 1);
+  const first = (await handlers.before_agent_start()).message;
+  assert.equal(first.display, false);
+  assert.match(first.content, /incoming text/);
+  assert.equal(first.content.split(id).length, 2);
+  assert.equal((await pending()).messages.length, 1);
+  await handlers.turn_end({}, { ...ctx, setTimeout() {} });
+  assert.equal((await pending()).messages.length, 0);
+  assert.equal((await pending()).dispatches.length, 0);
+  const next = await handlers.before_agent_start();
+  assert.ok(!next?.message?.content.includes(id));
+  await handlers.session_shutdown();
+});
+
+test("omp shutdown waits for an in-flight registration and does not leak the session", async (t) => {
+  const started = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  const calls = [];
+  const prior = process.env.ROSTER_SESSION;
+  const handlers = ompHost(t, {
+    async post(route) {
+      calls.push(route);
+      if (route === "/hello") {
+        started.resolve();
+        await ready.promise;
+        return { session: "slow", seq: 1 };
+      }
+    },
+  });
+  const starting = handlers.session_start({}, ctx);
+  await started.promise;
+  const stopping = handlers.session_shutdown();
+  ready.resolve();
+  await Promise.all([starting, stopping]);
+  assert.deepEqual(calls, ["/hello", "/leave"]);
+  assert.equal(process.env.ROSTER_SESSION, prior);
 });
 
 test("status lines read local hook state, clamp context usage and answer newline-delimited MCP", async (t) => {

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/client.mjs";
 import { loadHookState, saveHookState, removeHookState, harnessPid, tmuxInfo } from "../src/hooks.mjs";
-import { pathsInToolInput } from "../src/resources.mjs";
+import { isWriteTool } from "../src/resources.mjs";
 import { participant } from "./session.mjs";
 
 function fallback(event) {
@@ -39,10 +39,19 @@ function nestedConversation(payload) {
 
 export async function runAntigravity(payload, client, emit) {
   const { hookEventName: event, conversationId: id, cwd = process.cwd() } = payload;
-  if (!id || !event || process.env.ROSTER_DISABLE === "1" || nestedConversation(payload))
+  if (!event || process.env.ROSTER_DISABLE === "1") return emit(fallback(event));
+  const { name, args } = payload.toolCall ?? {};
+  if (!id) {
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(name, args))
+      return emit({ decision: "deny", reason: "Roster cannot guard an edit without a conversation ID." });
     return emit(fallback(event));
+  }
 
   const state = loadHookState(client.dir, "agy", id);
+  // A presence lock can disappear before SessionEnd. Keep tracked conversations
+  // active through cleanup, while always respecting explicit child markers.
+  if (payload.isSubagent || payload.parentConversationId || (!state.session && nestedConversation(payload)))
+    return emit(fallback(event));
   const save = (patch) => saveHookState(client.dir, "agy", id, patch);
   const tmux = tmuxInfo();
   const peer = participant(
@@ -76,7 +85,6 @@ export async function runAntigravity(payload, client, emit) {
     return;
   }
 
-  const { name, args } = payload.toolCall ?? {};
   if (event === "PreToolUse") {
     const { denial, warnings } = await peer.guard(name, args, cwd);
     if (denial) return emit({ decision: "deny", reason: "roster: " + denial });
@@ -84,16 +92,14 @@ export async function runAntigravity(payload, client, emit) {
     return emit({ decision: "allow" });
   }
 
-  if (event === "PostToolUse" && peer.id) {
-    const keys = pathsInToolInput(name, args, cwd).map((file) => "file:" + file);
-    for (let i = 0; i < keys.length; i += 256) {
-      await peer.post("/release", { keys: keys.slice(i, i + 256), autoOnly: true });
-    }
-  }
-  if (event === "Stop") {
+  if (event === "Stop" && peer.id) {
     const { terminationReason, continuationActive } = payload;
     const checkMail = (!terminationReason || terminationReason === "NO_TOOL_CALL") && !continuationActive;
-    if (peer.id) await peer.post("/release", { allAuto: true });
+    // Parallel tool calls can edit the same file. Only the end of the turn
+    // establishes that no sibling edit is still using an automatic claim.
+    await peer.post("/release", { allAuto: true }).catch((error) => {
+      if (error.status !== 404) throw error;
+    });
     const idle = await peer.post("/idle", { tmux, checkMail });
     if (checkMail && idle.text) {
       await emit({ decision: "continue", reason: idle.text });
@@ -102,8 +108,11 @@ export async function runAntigravity(payload, client, emit) {
     }
   }
   if (event === "SessionEnd" && peer.id) {
-    await peer.post("/leave", {});
-    removeHookState(client.dir, "agy", id);
+    try {
+      await peer.post("/leave", {});
+    } finally {
+      removeHookState(client.dir, "agy", id);
+    }
   }
   return emit(fallback(event));
 }

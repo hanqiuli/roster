@@ -20,7 +20,7 @@ test("a patch requests both sides of a move, added and deleted files, once", () 
     "*** End Patch",
   ].join("\r\n");
   const expected = at("src/old name", "src/new name", "file:10", "src/obsolete");
-  for (const input of [body, { input: body }, { patch: body }]) {
+  for (const input of [body, { input: body }, { patch: body }, { patchText: body }, { patch_text: body }]) {
     assert.deepEqual(pathsInToolInput("apply_patch", input, cwd), expected);
   }
   assert.deepEqual(pathsInToolInput("functions.apply_patch", body, cwd), expected);
@@ -47,6 +47,27 @@ test("registered file tools cover different hosts and ignore reads", () => {
   assert.deepEqual(pathsInToolInput("str_replace_editor", { command: "view", path: "a" }, cwd), []);
   assert.deepEqual(pathsInToolInput("edit", { path: "a" }), []);
   assert.deepEqual(pathsInToolInput("write", { source: "file contents" }, cwd), []);
+});
+
+test("strict extraction detects missing paths and incomplete multi-file edits", () => {
+  const extract = (tool, input) => toolResources(tool, input, cwd, { strict: true });
+  for (const [tool, input] of [
+    ["Write", {}],
+    ["Edit", null],
+    ["move_file", { source: "a" }],
+    ["apply_patch", { input: "??? " }],
+    ["ast_edit", { paths: ["a", null] }],
+    ["ast_edit", { paths: ["a", "https://example.invalid/file"] }],
+    ["apply_patch", "*** Add File: a\n*** Update File: /tmp/host-adapters-review.NdMoVo/invalid\0name"],
+  ])
+    assert.throws(() => extract(tool, input), /Unrecognized file path/);
+  assert.deepEqual(
+    extract("move_file", { oldPath: "a", newPath: "b" }).files,
+    at("a", "b").map((s) => "file:" + s),
+  );
+  assert.deepEqual(extract("str_replace_editor", { command: "view" }).files, []);
+  assert.deepEqual(extract("Read", {}).files, []);
+  assert.deepEqual(extract("unknown", {}).files, []);
 });
 
 test("shell hints link jobs to their own SSH host and omit URL query strings", () => {
