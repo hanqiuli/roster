@@ -87,7 +87,7 @@ export function sandbox(location = root, extra = {}) {
   }
   async function close() {
     await stop();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 60 });
   }
   return {
     dir,

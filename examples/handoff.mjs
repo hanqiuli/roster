@@ -39,5 +39,6 @@ try {
   console.log((await get("/mail", { session: editor })).messages[0].body);
 } finally {
   await post("/shutdown");
-  await rm(dir, { recursive: true, force: true });
+  // Windows may hold the daemon's directory briefly after the final response.
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 60 });
 }
