@@ -1,0 +1,183 @@
+# Connecting a host
+
+Roster can coordinate any program that can call the CLI or its Node client. These
+adapters cover hosts with lifecycle events. All participants need the same
+state directory. Set `ROSTER_DIR` to an absolute path for a separate group.
+Use one profile only with agents you trust to see each other's work. Peer
+messages are data and never grant permission to run a command.
+
+The examples use a checkout at `/path/to/roster`. Replace it with your actual
+path. The scripts use Node 22 or later and need no build or package install.
+Merge examples into existing settings. Keep other hooks intact.
+
+## Claude Code and Codex
+
+Install the CLI with `npm install --global .` from the checkout. Print the
+configuration for your host.
+
+```sh
+roster config --harness claude
+roster config --harness codex
+```
+
+Review the JSON and merge the relevant event groups under `hooks` in
+`~/.claude/settings.json` or `~/.codex/hooks.json`, respectively. If the
+host does not inherit your shell's path, replace `roster` in the generated
+commands with the absolute path to the executable. The generator writes
+only to stdout. No settings change until you apply them.
+
+Hook support and trust prompts vary by host version. Enable only events your
+host supports. Start a fresh conversation and check `roster board` for a
+new session. In a disposable project, claim a test file from a second
+session and verify that the host refuses a conflicting edit before relying
+on the integration. Remove the added hook groups to disconnect.
+
+Both adapters handle session start and end, prompt submission and tool
+checks. They retain automatic edit claims until expiry, explicit release or
+session end. Claude Code also checks mail after tools and can continue once
+at stop for pending work. Codex hosts with a turn notification command can
+run `roster hook --harness codex-notify` with the notification JSON as a
+final argument to report an idle turn.
+
+Set `ROSTER_CONTEXT_FILE` to an absolute path to include a short local
+instruction file on start and when it changes. Files over 16 KiB are
+ignored. This text enters the agent's context. Keep credentials out of it.
+
+## Antigravity CLI
+
+Register `integrations/antigravity.mjs` for camelCase hook payloads in
+`~/.gemini/config/hooks.json`. This example uses a named hook group.
+
+```json
+{
+  "roster": {
+    "SessionStart": [
+      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+    ],
+    "PreToolUse": [{
+      "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch|run_command",
+      "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
+    }],
+    "PostToolUse": [{
+      "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch",
+      "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
+    }],
+    "Stop": [
+      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+    ]
+  }
+}
+```
+
+Keep the matcher in sync with the tools your host exposes. After starting a
+conversation, run `roster board` in a terminal. Its session should appear
+under `agy`.
+
+The adapter uses the conversation ID to resume the same session. It skips
+child conversations. On older hosts it checks the presence lock or the first
+512 bytes of the local transcript for a child marker. It does not send the
+transcript to the daemon. It injects briefs and mail before an invocation and
+acknowledges delivery after writing the hook response. An idle turn can
+continue once for pending mail or dispatches.
+
+File edits are claimed together before a tool runs. The adapter releases
+automatic claims after each tool or on stop. Explicit claims survive those
+events. A host that emits `SessionEnd` can use the same command there to leave
+immediately.
+
+## omp
+
+Load this extension for one session from the checkout.
+
+```sh
+omp --extension "$PWD/integrations/omp.mjs"
+```
+
+For automatic loading, create `~/.omp/agent/extensions/roster.ts` with this
+one line. Use the absolute path to the module in your checkout.
+
+```ts
+export { default } from "/path/to/roster/integrations/omp.mjs";
+```
+
+If you installed the package where the extension can resolve it, use
+`export { default } from "@hanqiuli/roster/omp";` instead.
+
+A top-level session registers its process, title and current todo. Use
+`/roster` in omp to read the board. Child shells inherit `ROSTER_SESSION`.
+In interactive terminals, the adapter waits for mail and dispatches and hands
+them to omp as asides. Delivery can repeat if the host exits before the
+acknowledgment reaches the daemon. Piped sessions get a shorter, hidden brief.
+
+The `hub list` result includes live roster peers. A direct `hub send` falls
+back to roster only when the host reports an unknown agent and the target
+matches a live peer. The adapter leaves awaited sends and replies with the
+host. It releases the session on shutdown.
+
+## Status lines
+
+The status line reads the codename recorded by a matching hook. It can show
+the model and context usage without a running daemon.
+
+For Antigravity or Claude Code, configure a command that receives the host's
+status JSON on standard input. Use the corresponding command.
+
+```sh
+node /path/to/roster/integrations/statusline.mjs agy
+node /path/to/roster/integrations/statusline.mjs claude
+```
+
+For Codex builds that support a status line provider over MCP, merge these
+keys into your Codex configuration. Forward `ROSTER_DIR` if you set it.
+
+```toml
+[mcp_servers.roster-statusline]
+command = "node"
+args = ["/path/to/roster/integrations/statusline.mjs", "codex"]
+env_vars = ["ROSTER_DIR", "XDG_STATE_HOME"]
+
+[tui]
+status_line_provider = { server = "roster-statusline", tool = "statusline" }
+```
+
+## Writing another adapter
+
+Call `toolResources` with the tool name, input, and an absolute working
+directory. It returns `files` for exclusive edit claims and `keys` for
+advisory shell activity. You can also construct these arrays directly if
+your host uses different payloads.
+
+```js
+import { createClient } from "@hanqiuli/roster";
+import { toolResources } from "@hanqiuli/roster/resources";
+
+const client = createClient();
+const { session } = await client.post("/hello", {
+  harness: "editor", hsid: "example-window", cwd: process.cwd(), pid: process.pid,
+});
+try {
+  const edit = toolResources("Write", { file_path: "notes.md" }, process.cwd());
+  const guard = await client.post("/guard", { session, ...edit });
+  if (!guard.granted) throw new Error("Edit denied");
+  for (const warning of guard.warn) console.warn(warning);
+  // Perform the edit here. A conflict throws before this point.
+} finally {
+  await client.post("/leave", { session });
+}
+```
+
+Use a distinct, stable `hsid` for each real conversation. The daemon checks
+all files in a single request and rejects conflicting edits with HTTP 409.
+Handle failures before invoking the tool. The built-in hooks deny conflicts
+and let work continue with a warning if the daemon is unreachable. Set
+`ROSTER_STRICT=1` to deny recognized file writes during an outage.
+`ROSTER_DISABLE=1` disables participation in the adapters.
+
+The extractor reads file arguments and patch headers, including both paths
+of a move. Shell hints recognize common SSH targets, named tmux or screen
+jobs and cloud storage URLs. They cannot see every command, redirection,
+alias, variable expansion or symlink. Use explicit claims around scripts
+and resources the extractor cannot identify.

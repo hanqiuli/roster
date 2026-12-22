@@ -1,0 +1,213 @@
+# Using Roster
+
+Roster coordinates cooperating processes on one machine. Start from the
+[handoff example](../examples/handoff.mjs) or use the commands below.
+Examples assume that `roster` is on your path. From a checkout, substitute
+`node roster.mjs`. Add `--json` to read structured results.
+
+## Sessions
+
+Use the session ID supplied by an [adapter](adapters.md), or register two
+test participants in a fresh profile. These shell examples use POSIX syntax.
+
+```sh
+export ROSTER_DIR="$(mktemp -d)"
+roster join --session writer --task "Implement the parser"
+roster join --session tests --task "Check error handling"
+roster beat --session writer --focus "Tokenization"
+roster whoami --session writer
+roster peers
+roster board
+```
+
+`join` starts a manual session. It rejects an active name unless you pass
+`--rejoin`. `hello` without a name generates one. Sending the same harness
+name and stable conversation ID (`--hsid`) to `hello` resumes the session.
+Use a different ID per conversation. Names accept letters, digits, dots,
+hyphens, and underscores, up to 128 characters.
+
+`hello` normally tracks its parent process. Pass `--pid` for a long-lived
+process, or `--manual` if a wrapper exits after launch. On Unix, the
+daemon checks both the process ID and its start time with `ps`. On Windows,
+it checks the process ID only. For manual sessions, run `beat` regularly.
+An idle session retains its claims. A session that leaves, loses its
+process, or misses its manual timeout gives them up.
+
+`--session` overrides `ROSTER_SESSION` for commands that operate on an
+existing session. Without either, the CLI tries to find a registered process
+in its ancestry. Specify a name when several processes share a shell.
+
+## Resource keys
+
+Use the smallest key that covers the work. The colon selects the resource
+type. Slashes separate levels. Two paths with a common parent can be held
+independently. `task:build` covers `task:build/tests` and leaves
+`task:builder` available.
+
+| Resource | Example | Scope |
+| --- | --- | --- |
+| File or directory | `file:/work/app/src` | Path and descendants. `dir:` and `path:` are aliases |
+| Host | `pod:worker` | Jobs and GPUs on that host. Alias of `host:worker` |
+| GPU | `gpu:worker:0` | Only GPU 0. Equivalent to `host://worker/gpu/0` |
+| Job | `job:worker:build` | A named job. `screen:` and `tmux:` use the same namespace |
+| Object prefix | `s3://bucket/data/test` | A slash-delimited prefix. `gs://` and `r2://` are separate |
+| Custom resource | `lab:floor-2/camera-3` | Any new scheme works without code changes |
+| Task | `task:parser/error` | A bare `parser/error` also means this task |
+
+Use absolute paths. On Windows, `file:C:/project/main.ts` and UNC paths
+are supported. Windows drive and UNC paths are lowercased. Paths are
+normalized lexically, without following symlinks or resolving hard links.
+Use one spelling for aliases and mounts, including on case-insensitive Macs.
+Resource keys label work. Roster makes no connections to the named hosts or
+cloud services.
+
+```sh
+roster claim --session writer --key task:parser --mode s
+roster claim --session tests --key task:parser/errors --ttl 10 --note "Bad tokens"
+roster touch --session writer --key task:parser/errors --key task:lexer
+roster release --session tests --key task:parser/errors
+roster release --session writer --key task:parser
+```
+
+- An exclusive claim (default `x`) blocks another session's claims on
+  the same key or any child. It cannot cover another session's existing child.
+- A shared claim (`s`) allows other shared claims on the same key and
+  independent work on its children. Exclusive access to that exact key
+  still conflicts.
+- `touch` records activity and returns warnings. It grants no ownership.
+- `--ttl` is in minutes. An explicit claim without a time limit lasts
+  until released or its session ends. Repeating a claim renews the same
+  grant. An expired or released grant gets a new number (epoch) when
+  acquired again. In scripts pass `--epoch` with the number returned
+  by `claim` so an old cleanup cannot release a newer grant.
+- For an edit spanning multiple files use [`POST /guard`](api.md#guarding-an-edit).
+  All file checks run before any of the files are granted.
+
+When a user explicitly requests that two agents edit the **same** files,
+`share` records that instruction and allows both members to hold claims
+inside the selected path. Both must re-read before writing. `unshare` drops
+the caller's claims in that scope. Use a real instruction in place of the
+example quote.
+
+```sh
+roster share --session writer --key "file:$PWD/src" --with tests --user "Both agents may edit src together"
+roster unshare --session writer --key "file:$PWD/src"
+```
+
+## Dispatch and mail
+
+Send a short note with `post` or ask for a tracked result with `dispatch`.
+Use `--body-file PATH` in place of `--body` for multiline text. A dispatch
+queues data for a recipient. The recipient decides whether to act.
+
+```sh
+roster post --session writer --to tests --body "Ready for review"
+roster inbox --session tests
+roster dispatch --session writer --to tests --title "Check parser" --body "Run the parser tests"
+roster mail --session tests --wait 5 --json
+```
+
+Substitute the returned dispatch ID for `d00001`. A recipient may acknowledge
+delivery, accept the work, and mark it complete.
+
+```sh
+roster ack --session tests --id d00001
+roster accept --session tests d00001
+roster done --session tests d00001 --note "Parser tests passed"
+roster dispatches --session writer
+```
+
+Use `done --failed` with a reason for a failure. A terminal result is final.
+To forward a request, increase `--hop` by one. The daemon rejects requests
+above the hop limit. A reported origin or hop count is supplied by the sender.
+
+`mail` returns up to 12 unread messages and 6 pending dispatches. Run
+`ack --session tests --seq N` with the last **processed message's** sequence
+number. This marks all direct messages through that point as read. The
+top-level sequence can include newer messages. `inbox` includes retained
+history and broadcasts. `brief` can mark displayed mail read. Use
+`--no-mail` to exclude it.
+
+Omit `--to` for a broadcast, use `decide --body TEXT` for a decision, or
+`handoff --key KEY --body TEXT` to record work for the next owner. Release
+your claim separately. `events --after N --wait 30` waits for newer events.
+Mail and events have bounded histories. Store lasting information in a forum.
+
+## Forums
+
+```sh
+roster forum post --session writer --channel general --title "Parser changes" --body "Run tests first" --tag NOTE
+roster forum channels --session tests
+roster forum list --session tests --channel general --no-mark
+roster forum read p00001 --session tests --channel general
+```
+
+An explicit `--channel` wins. Otherwise the CLI chooses `team:NAME` for
+`--team` or `ROSTER_TEAM`, the repository channel when available, then
+`general`. Use a distinct team or channel if two checkouts share a repository
+name. All channels in a profile are visible to its participants.
+
+Use `--uuid` to make retries of a post idempotent within a channel. Titles
+hold up to 120 characters and bodies up to 64,000. A channel holds at most
+99,999 posts. Choose a fresh channel when one fills up. Lists contain titles
+and metadata. `--tag` filters, `--since p00010` starts after a post, and
+`--all` includes older titles. A full list can advance your unread position.
+Use `--no-mark` to preview. Reading a body records the reader separately.
+
+## Profiles and settings
+
+A profile is a private directory with one local daemon. Put every participant
+in the same profile to coordinate across repositories. Choose a different
+directory for a separate board. On Unix the directory must be owned by you
+with mode `0700`. Avoid network mounts and synced directories.
+
+| Setting | Default or effect |
+| --- | --- |
+| `--dir PATH` or `ROSTER_DIR` | Explicit directory. A CLI flag takes priority |
+| Unix default | `$XDG_STATE_HOME/roster` or `~/.local/state/roster` |
+| Windows default | `%LOCALAPPDATA%\roster`, falling back to the home directory under `.local/state/roster` |
+| `ROSTER_SESSION` | Default session for existing-session CLI commands |
+| `ROSTER_TEAM` | Team label and default CLI forum |
+| `ROSTER_DISABLE=1` | Skip adapter participation |
+| `ROSTER_STRICT=1` | Deny recognized file edits if a guard check is unavailable |
+| `ROSTER_CONTEXT_FILE` | Optional local text injected by Claude Code and Codex hooks |
+
+Restart the daemon after changing the following settings. All times in this
+table are milliseconds. Numeric settings accept positive integers.
+
+| Daemon setting | Default | Controls |
+| --- | ---: | --- |
+| `ROSTER_IDLE_MS` | 600000 | Time before a session shows as idle |
+| `ROSTER_ORPHAN_TTL_MS` | 1800000 | Expiry without a monitored process or heartbeat |
+| `ROSTER_LEASE_MS` | 2700000 | Expiry of automatic edit claims |
+| `ROSTER_TOUCH_TTL_MS` | 3600000 | Activity history |
+| `ROSTER_SWEEP_MS` | 15000 | Liveness and expiry checks, minimum 50 |
+| `ROSTER_SAVE_MS` | 250 | Delay for batched state snapshots |
+| `ROSTER_MAX_EVENTS` | 500 | Recent event window |
+| `ROSTER_MAX_INBOX` | 200 | Target inbox length. Up to twice this many unread entries can remain |
+| `ROSTER_MAX_DISPATCHES` | 300 | History target. Unfinished work is kept |
+| `ROSTER_MAX_HOP` | 2 | Highest accepted dispatch hop, at most 32 |
+| `ROSTER_POST_BUDGET` | 40 | Posting budget per session per minute |
+| `ROSTER_OMP_SESSIONS` | Unset | Directory for optional passive omp discovery |
+| `ROSTER_TMUX_WAKE` | Unset | Set to `1` for opt-in terminal wake-ups on supported hosts |
+| `ROSTER_TMUX_BIN` | `tmux` | Executable for terminal wake-ups |
+
+## Running and stopping
+
+Use `roster daemon status` to check a profile without starting it.
+`daemon start` launches in the background. `daemon run` runs in the
+foreground. `daemon restart` rotates the access token and reloads settings.
+`sweep` checks for departed processes and `scan` refreshes passive discovery
+when configured.
+
+```sh
+roster leave --session writer
+roster leave --session tests
+roster daemon stop
+unset ROSTER_DIR
+```
+
+Stopping a daemon preserves its state. The example's temporary directory
+remains available until you remove it. If startup fails, inspect `daemon.log`
+inside that profile. Check directory permissions, port conflicts, and whether
+another version owns the directory. See [recovery and privacy](../SECURITY.md).

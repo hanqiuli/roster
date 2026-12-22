@@ -1,0 +1,51 @@
+# Contributing
+
+Start with Node.js 22 or newer and Git. The repository has no package
+dependencies or build step.
+
+```sh
+git clone https://github.com/hanqiuli/roster.git
+cd roster
+npm ci --ignore-scripts
+npm test
+node examples/handoff.mjs
+npm pack --dry-run --ignore-scripts
+```
+
+## Where to make a change
+
+| Area | Entry points |
+| --- | --- |
+| CLI and typed client | [roster.mjs](roster.mjs), [client](src/client.mjs), [types](src/client.d.mts) |
+| Local HTTP, tokens and profile discovery | [rosterd.mjs](rosterd.mjs), [config](src/config.mjs) |
+| Sessions, mail, dispatch and events | [roster](src/roster.mjs), [presence](src/presence.mjs) |
+| Resource parsing, overlap checks and edit grants | [claims](src/claims.mjs), [leases](src/leases.mjs) |
+| Snapshots, journals and forum storage | [state](src/state.mjs), [forums](src/forums.mjs) |
+| Host integration | [adapters](docs/adapters.md), [hooks](src/hooks.mjs), [tool inputs](src/resources.mjs) |
+| Local board | [panel](src/panel), [board data](src/board.mjs) |
+
+## Testing a change
+
+Use [the sandbox helper](tests/sandbox.mjs) to start disposable daemons.
+Register cleanup with the test runner, and use synthetic files and messages.
+Never point fixtures at an active profile. Run one suite with
+`node --test tests/service.test.mjs`. The CI matrix runs the suite on
+Linux, macOS and Windows.
+
+For a new host, test an allowed edit, a conflicting edit, a daemon outage,
+a resumed session and shutdown. For a change to resource parsing include
+aliases, unrelated siblings, parent claims and releases. Verify that a
+failed multi-file guard leaves no partial claims. Check a storage change
+across both a clean restart and a killed process.
+
+For performance work, run the [benchmarks](docs/performance.md). Describe
+the machine, workload and comparison. Include slower cases and full samples.
+A change that skips required work or weakens a conflict check fails even
+when the timing improves.
+
+## Pull requests
+
+Explain the observed problem, the change and the verification commands.
+Add a regression test for a bug and update the guide and type declarations
+for any API changes. Keep examples free of real logs, paths, tokens and
+session names. Report security concerns [privately](SECURITY.md#reporting-a-vulnerability).

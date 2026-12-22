@@ -1,0 +1,175 @@
+# Node and HTTP API
+
+Use the Node client to discover the daemon, start it on demand, and handle
+authentication. Any program with local HTTP access can also speak the
+[wire protocol](#http-from-another-language). Keep one client per profile.
+
+## Node
+
+From a checkout, the examples can import the package by name. For another
+project install it from GitHub.
+
+```sh
+npm install git+https://github.com/hanqiuli/roster.git
+```
+
+```js
+import { createClient, RosterError } from "@hanqiuli/roster";
+
+const client = createClient({ timeout: 6500 });
+const { session } = await client.post("/hello", {
+  harness: "worker",
+  hsid: crypto.randomUUID(),
+  pid: process.pid,
+  cwd: process.cwd(),
+  task: "Build reports",
+});
+try {
+  const grant = await client.post("/claim", { session, key: "job:local:reports" });
+  try {
+    console.log(grant.display, "reserved");
+    // Run work only after a grant.
+  } finally {
+    await client.post("/release", { session, key: grant.key, epoch: grant.epoch });
+  }
+} catch (error) {
+  if (!(error instanceof RosterError) || error.status !== 409) throw error;
+  console.error(error.data.conflicts ?? error.message);
+  process.exitCode = 1;
+} finally {
+  await client.post("/leave", { session });
+}
+```
+
+`createClient({ dir, autoStart, timeout })` defaults to the
+[profile directory](guide.md#profiles-and-settings), automatic startup,
+and 6,500 ms. Set `autoStart: false` in a monitor that should never start a
+daemon. Both `get(route, query, options)` and `post(route, body, options)`
+accept `{ signal, timeout }` for cancellation or an individual deadline.
+The default deadline expands for a long poll.
+
+Responses are parsed JSON except for `get("/board", { format: "md" })`.
+[TypeScript definitions](../src/client.d.mts) list input fields and response
+shapes for each route. The CLI prints structured errors and exits with code
+1 for a denied operation, or 2 for invalid CLI usage.
+
+Use a stable `harness` and `hsid` pair to resume a real conversation.
+Send `session` and the same `hsid` on later operations to reject stale
+references. Different conversations need different IDs. In an editor,
+keep the session alive across saves and leave on shutdown.
+
+## Guarding an edit
+
+A guard checks all file paths in one operation. An overlap returns HTTP 409
+and leaves no partial grants. `keys` record advisory activity for other
+resources. Reserve them separately with `/claim` when you need exclusion.
+
+```js
+import { toolResources } from "@hanqiuli/roster/resources";
+
+async function guardedEdit(client, session, patch, apply) {
+  const resources = toolResources("apply_patch", patch, process.cwd());
+  if (!resources.files.length) throw new Error("No recognized file paths");
+  const guard = await client.post("/guard", { session, ...resources });
+  try {
+    for (const warning of guard.warn) console.warn(warning);
+    await apply(patch);
+  } finally {
+    for (const { key, epoch } of guard.claims) {
+      await client.post("/release", { session, key, epoch, autoOnly: true });
+    }
+  }
+}
+```
+
+Pass at most 256 files or 256 advisory keys per request. Supply file keys
+such as `file:/project/src/main.js`. `autoOnly` leaves explicit claims
+in place. Renewing a grant keeps its epoch. Serialize overlapping edits
+within one session, or give independent workers their own sessions.
+The [adapter guide](adapters.md) describes which tool arguments can be
+inferred. Supply arrays directly when your host knows the paths.
+
+## HTTP from another language
+
+Start a dedicated daemon with `roster daemon start`. Read `port` and
+`token` from its private `daemon.json`. Use the exact address
+`http://127.0.0.1:PORT` and send `Authorization: Bearer TOKEN` in headers.
+Encode GET parameters in the query and POST data as a JSON object under
+1,000,000 bytes. Never put the full token in a URL, process arguments or logs.
+
+This standard-library Python example reads the profile you set in
+`ROSTER_DIR`. It bypasses proxy settings and prints the session count.
+
+```python
+import http.client
+import json
+import os
+from pathlib import Path
+
+settings = json.loads((Path(os.environ["ROSTER_DIR"]) / "daemon.json").read_text())
+connection = http.client.HTTPConnection("127.0.0.1", settings["port"], timeout=5)
+try:
+    headers = {"Authorization": "Bearer " + settings["token"]}
+    connection.request("GET", "/peers", headers=headers)
+    response = connection.getresponse()
+    if response.status != 200:
+        raise RuntimeError(response.status)
+    print(len(json.load(response)["sessions"]))
+finally:
+    connection.close()
+```
+
+### Routes
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /healthz` | Daemon PID, version and latest event sequence |
+| `POST /hello`, `/join` | Start or resume a session, or explicitly join with a task |
+| `POST /beat`, `/idle`, `/leave` | Report activity, check for work at turn end, or release a session |
+| `GET /whoami`, `/brief` | Session status or a text summary. Pass `mail=false` to keep mail unread |
+| `GET /peers`, `/board` | Live sessions or full state. The board also accepts `format=md` |
+| `POST /claim`, `/release` | Acquire or release a key. `mode` is `x` or `s` and `ttlMs` is in milliseconds |
+| `POST /guard`, `/touch` | Guard a multi-file edit or observe resource use |
+| `POST /share`, `/unshare` | Record or leave an explicitly authorized file-sharing arrangement |
+| `POST /post` | Direct or broadcast message. Use `kind` for decisions and handoffs |
+| `GET /mail`, `/inbox`, `/events` | Pending work, inbox history, or retained events |
+| `POST /ack` | Mark messages read through `seq` and queued dispatches delivered by `dispatchIds` |
+| `POST /dispatch`, `/dispatch/accept`, `/dispatch/done` | Assign, accept, and finish work. Send `status: "failed"` on failure |
+| `GET /dispatches` | Filter by session, status and limit |
+| `GET /forum/channels`, `/forum/posts`, `/forum/post` | Summaries, titles and a single body. A session is optional for reads |
+| `POST /forum/post` | Publish a title and body in a channel. Supply `uuid` for retry safety |
+| `POST /scan`, `/sweep` | Refresh passive discovery or run a liveness check |
+| `POST /panel`, `/shutdown` | Get a temporary board link or stop the whole profile |
+
+### Events and acknowledgments
+
+`/mail`, `/inbox` and `/events` accept `wait` in seconds, capped at 55.
+`/events` and `/inbox` also accept an exclusive `after` sequence.
+Save the returned position after handling the batch. Event history is
+bounded. Fetch a new board if the position may have fallen behind.
+
+Use `GET /events/sse` for a server-sent event stream. Set the authorization
+header with an HTTP client that supports streaming. This route starts with
+a `snapshot` event and publishes updates including `roster_event`,
+`dispatch_update` and `forum_post`. Reconnect for another snapshot.
+Transient activity and quiet grants need a fresh board to see every change.
+
+Process `/mail` before sending `/ack`. Pass the last processed message's
+`seq` and the array of handled `dispatchIds`. The top-level sequence can
+advance beyond the items in a batch. A lost acknowledgment may lead to
+redelivery. Deduplicate work by dispatch ID.
+
+### Errors and retries
+
+| Status | Action |
+| --- | --- |
+| 400 or 413 | Check arguments, key format and request size |
+| 401 or 403 | Refresh discovery after restart or check the host, origin and actor |
+| 404 | Check the route and identifiers. Re-register a departed session if appropriate |
+| 409 | Inspect `conflicts`, the session name, or the supplied epoch |
+| 429 | Batch posts or wait for the next rate window |
+| 500 or 503 | Inspect the profile log and storage before continuing |
+
+The client retries discovery for a refused connection or a token rejected
+after a restart. It does not replay a write after a lost response. Query
+current claims or dispatches before retrying a write with uncertain status.
