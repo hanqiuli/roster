@@ -19,6 +19,7 @@
   "files": ["roster.mjs", "rosterd.mjs", "src", "integrations", "examples", "skills", "docs/*.md", "SECURITY.md"],
   "scripts": {
     "test": "node --test --test-concurrency=3",
+    "stress": "node bench/contention.mjs",
     "bench": "node bench/run.mjs",
     "bench:touch": "node bench/run.mjs --touch-reference --workload large",
     "bench:compare": "node bench/run.mjs --reference --workload large"

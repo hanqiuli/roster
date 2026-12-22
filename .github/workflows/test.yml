@@ -32,6 +32,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - run: npm run stress
       - run: node examples/handoff.mjs
       - run: node bench/run.mjs --touch-reference --workload small --rounds 1
       - run: npm pack --dry-run --ignore-scripts

@@ -8,6 +8,7 @@ git clone https://github.com/hanqiuli/roster.git
 cd roster
 npm ci --ignore-scripts
 npm test
+npm run stress
 node examples/handoff.mjs
 npm pack --dry-run --ignore-scripts
 ```
@@ -31,6 +32,11 @@ Register cleanup with the test runner, and use synthetic files and messages.
 Never point fixtures at an active profile. Run one suite with
 `node --test tests/service.test.mjs`. The CI matrix runs the suite on
 Linux (x64 and Arm64), macOS (Intel) and Windows.
+
+`npm run stress` runs 16 clients in an isolated profile. It checks that
+64 contested edits each have exactly one winner, verifies all 960 conflict
+reports, kills and restarts the test daemon 11 times, and checks 180 messages
+for omissions, reordering or duplicates.
 
 For a new host, test an allowed edit, a conflicting edit, a daemon outage,
 a resumed session and shutdown. For a change to resource parsing include
