@@ -55,6 +55,63 @@ test("CLI coordinates two agents, exposes conflicts and leaves no claims", async
   assert.deepEqual([board.sessions, board.claims], [[], []]);
 });
 
+test("CLI rejects ambiguous recipients and invalid flags before changing state", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  await s.start();
+  for (const session of ["alice", "bob", "carol"]) await s.request("/hello", { session });
+  const after = (await s.request("/healthz")).seq;
+  const message = ["--session", "alice", "--body", "For Bob only"];
+  for (const args of [
+    ["post", "--to", ""],
+    ["post", "--to", "bob", "--to", "carol"],
+    ["post", "bob"],
+    ["post", "--to", "bob", "--content", "second body"],
+    ["decide", "--to", "bob"],
+  ])
+    await assert.rejects(s.cli(...args, ...message), { code: 2 });
+  assert.equal((await s.request("/healthz")).seq, after);
+  const job = await s.request("/dispatch", { session: "alice", to: "bob", title: "Test", body: "Check" });
+  const done = ["done", job.id, "--session", "bob"];
+  await assert.rejects(s.cli(...done, "--status", "fialed"), { code: 2 });
+  await assert.rejects(s.cli(...done, "--id", "d00002"), { code: 2 });
+  const result = await s.cli(...done, "--status", "failed");
+  assert.equal(JSON.parse(result).dispatch.status, "failed");
+});
+
+test("strict hooks return a usage error for malformed JSON without echoing the input", async (t) => {
+  const s = sandbox(undefined, { ROSTER_STRICT: "1" });
+  t.after(() => s.close());
+  await assert.rejects(s.cli("hook", "--harness", "codex", "invalid-private-payload"), (error) => {
+    assert.equal(error.code, 2);
+    assert.doesNotMatch(error.stderr, /private-payload/);
+    return true;
+  });
+  assert(!existsSync(join(s.dir, "daemon.json")));
+});
+
+test("cancelling the first call during startup leaves other SDK requests intact", async (t) => {
+  const s = sandbox();
+  t.after(async () => {
+    await s.cli("daemon", "stop");
+    await s.close();
+  });
+  const client = createClient({ dir: s.dir });
+  const controller = new AbortController();
+  const first = client.post("/hello", { session: "cancelled" }, { signal: controller.signal });
+  const second = client.post("/hello", { session: "kept" });
+  controller.abort();
+  const [a, b] = await Promise.allSettled([first, second]);
+  assert.equal(a.status, "rejected");
+  assert.equal(a.reason.name, "AbortError");
+  assert.equal(b.status, "fulfilled", b.reason?.message);
+  const { sessions } = await client.get("/peers");
+  assert.deepEqual(
+    sessions.map((s) => s.id),
+    ["kept"],
+  );
+});
+
 test("concurrent CLI starts agree on a single daemon and restarts preserve state", async (t) => {
   const s = sandbox();
   t.after(async () => {
@@ -107,6 +164,9 @@ test("the panel reads a projection without private mail and cannot mutate state"
   await s.request("/dispatch", { ...payload, title: "Check records" });
   const link = new URL((await s.cli("panel", "--no-open")).trim());
   assert.equal(link.origin, s.url);
+  const info = JSON.parse(await s.cli("panel", "--json", "--no-open"));
+  assert.equal(info.url, link.href);
+  assert(info.expires > Date.now());
   const auth = { authorization: "Bearer " + link.hash.slice(1) };
   const panel = await s.request("/board", undefined, 200, auth);
   assert.equal(panel.sessions.length, 2);

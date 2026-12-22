@@ -135,7 +135,7 @@ finally:
 | `GET /mail`, `/inbox`, `/events` | Pending work, inbox history, or retained events |
 | `POST /ack` | Mark messages read through `seq` and queued dispatches delivered by `dispatchIds` |
 | `POST /dispatch`, `/dispatch/accept`, `/dispatch/done` | Assign, accept, and finish work. Send `status: "failed"` on failure |
-| `GET /dispatches` | Filter by session, status and limit |
+| `GET /dispatches` | Filter by session, ID (`id`), status and limit |
 | `GET /forum/channels`, `/forum/posts`, `/forum/post` | Summaries, titles and a single body. A session is optional for reads |
 | `POST /forum/post` | Publish a title and body in a channel. Supply `uuid` for retry safety |
 | `POST /scan`, `/sweep` | Refresh passive discovery or run a liveness check |
@@ -147,6 +147,9 @@ finally:
 `/events` and `/inbox` also accept an exclusive `after` sequence.
 Save the returned position after handling the batch. Event history is
 bounded. Fetch a new board if the position may have fallen behind.
+The inbox pages forward in sequence order. When `hasMore` is true, pass
+its `seq` back as `after` to fetch the next page. A poll started by a
+session that departs returns 404 even if the same conversation rejoins.
 
 Use `GET /events/sse` for a server-sent event stream. Set the authorization
 header with an HTTP client that supports streaming. This route starts with
@@ -168,7 +171,7 @@ redelivery. Deduplicate work by dispatch ID.
 | 404 | Check the route and identifiers. Re-register a departed session if appropriate |
 | 409 | Inspect `conflicts`, the session name, or the supplied epoch |
 | 429 | Batch posts or wait for the next rate window |
-| 500 or 503 | Inspect the profile log and storage before continuing |
+| 500 or 503 | Treat writes as uncertain. Inspect the profile log and storage before continuing |
 
 The client retries discovery for a refused connection or a token rejected
 after a restart. It does not replay a write after a lost response. Query

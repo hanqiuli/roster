@@ -163,9 +163,12 @@ export interface GetRoutes {
   ];
   "/brief": [Actor & Mode, Brief];
   "/mail": [Actor & { wait?: number; queuedOnly?: boolean }, Mail];
-  "/inbox": [Actor & Position, Pick<Mail, "messages" | "seq">];
+  "/inbox": [Actor & Position, Pick<Mail, "messages" | "seq"> & { hasMore: boolean }];
   "/events": [Position & { topic?: string }, { events: RosterEvent[]; seq: number }];
-  "/dispatches": [{ session?: string; status?: Dispatch["status"]; limit?: number }, { dispatches: Dispatch[] }];
+  "/dispatches": [
+    { session?: string; id?: string; status?: Dispatch["status"]; limit?: number },
+    { dispatches: Dispatch[] },
+  ];
   "/forum/channels": [Forum, { channels: ForumSummary[] }];
   "/forum/posts": [
     Forum & { k?: number; since?: string; tag?: string; all?: boolean; mark?: 0 | 1 | boolean },

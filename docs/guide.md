@@ -118,6 +118,7 @@ roster dispatches --session writer
 ```
 
 Use `done --failed` with a reason for a failure. A terminal result is final.
+To fetch one complete request, use `roster dispatches --session tests --id d00001 --json`.
 To forward a request, increase `--hop` by one. The daemon rejects requests
 above the hop limit. A reported origin or hop count is supplied by the sender.
 
@@ -125,7 +126,9 @@ above the hop limit. A reported origin or hop count is supplied by the sender.
 `ack --session tests --seq N` with the last **processed message's** sequence
 number. This marks all direct messages through that point as read. The
 top-level sequence can include newer messages. `inbox` includes retained
-history and broadcasts. `brief` can mark displayed mail read. Use
+history and broadcasts. When `hasMore` is true, pass the inbox `seq`
+as `--after` on the next call. A long message in a host preview includes
+a command to retrieve its complete text. `brief` can mark displayed mail read. Use
 `--no-mail` to exclude it.
 
 Omit `--to` for a broadcast, use `decide --body TEXT` for a decision, or
@@ -209,5 +212,5 @@ unset ROSTER_DIR
 
 Stopping a daemon preserves its state. The example's temporary directory
 remains available until you remove it. If startup fails, inspect `daemon.log`
-inside that profile. Check directory permissions, port conflicts, and whether
+inside that profile. Check directory permissions, available disk space, and whether
 another version owns the directory. See [recovery and privacy](../SECURITY.md).

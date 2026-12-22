@@ -24,9 +24,9 @@ export function validate(input, method) {
     if (input.from && input.session && input.from !== input.session) return "Session does not match sender";
   }
   for (const field of ["session", "from", "author"]) {
-    if (input[field] && !validId(input[field])) return "Invalid " + field;
+    if (field in input && !validId(input[field])) return "Invalid " + field;
   }
-  if (input.to && input.to !== "*" && !validId(input.to)) return "Invalid recipient";
+  if ("to" in input && input.to !== "*" && !validId(input.to)) return "Invalid recipient";
   if (input.pid != null && (!Number.isInteger(input.pid) || input.pid <= 1 || input.pid > 2147483647))
     return "Invalid pid";
   for (const field of [
@@ -71,8 +71,11 @@ export function validate(input, method) {
   if (input.ttlMs != null && (!Number.isFinite(input.ttlMs) || input.ttlMs <= 0)) return "Invalid ttlMs";
   if (input.hop != null && (!Number.isSafeInteger(input.hop) || input.hop < 1)) return "Invalid hop";
   for (const field of ["wait", "after", "seq", "limit", "k"]) {
-    if (input[field] != null && (!Number.isFinite(Number(input[field])) || Number(input[field]) < 0))
-      return "Invalid " + field;
+    const raw = input[field];
+    if (raw == null) continue;
+    if (!["number", "string"].includes(typeof raw) || !String(raw).trim()) return "Invalid " + field;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || (field !== "wait" && !Number.isSafeInteger(n))) return "Invalid " + field;
   }
   return null;
 }

@@ -18,11 +18,12 @@ const usage = [
   "  share --key file:/path --with ID[,ID] --user QUOTE",
   "  unshare --key file:/path          End co-ownership",
   "  post --to ID --body TEXT          Send mail, or omit --to for a broadcast",
-  "  inbox | mail | events [--after N] [--wait SECONDS]",
+  "  inbox | events [--after N] [--wait SECONDS]",
+  "  mail [--queued-only] [--wait SECONDS]",
   "  ack [--seq N] [--id DISPATCH]     Acknowledge receipt",
   "  decide --body TEXT | handoff --key KEY --body TEXT",
   "  dispatch --to ID --title TEXT --body TEXT",
-  "  dispatches [--status STATE] [--all] | accept ID | done ID [--failed] [--note TEXT]",
+  "  dispatches [--status STATE] [--all] [--id ID] | accept ID | done ID [--failed | --status failed] [--note TEXT]",
   "  forum channels | list [--tag TAG] | read ID | post --title TEXT --body TEXT",
   "  panel [--no-open]                 Open the local read-only board",
   "  config --harness claude|codex     Print a hook configuration without editing files",
@@ -50,6 +51,66 @@ for (const key of (
   options[key] = { type: "boolean" };
 options.help.short = "h";
 options.version.short = "v";
+
+const messageOptions = "body body-file content content-file";
+const registration = "harness hsid task pid manual cwd hint team sfile mode terse after no-mail";
+const allowed = {
+  hello: registration,
+  join: registration + " focus rejoin",
+  beat: "task focus mode after no-mail",
+  brief: "mode after no-mail terse",
+  config: "harness",
+  hook: "harness",
+  panel: "no-open",
+  events: "after wait topic",
+  claim: "key note mode quiet ttl",
+  release: "key note epoch",
+  touch: "key",
+  share: "key with user",
+  unshare: "key",
+  post: messageOptions + " to topic kind ref trigger no-trigger",
+  decide: messageOptions,
+  handoff: messageOptions + " key",
+  mail: "wait queued-only",
+  inbox: "wait after",
+  ack: "seq id",
+  dispatch: messageOptions + " to title channel post hop provenance",
+  accept: "id",
+  done: "id status failed note result",
+  dispatches: "id status limit all",
+  "forum list": "cwd team channel since k all tag no-mark",
+  "forum read": "cwd team channel id",
+  "forum channels": "",
+  "forum post": messageOptions + " cwd team channel title tag score ref uuid",
+  leave: "note",
+};
+
+function validateArgs(f, args, tokens) {
+  const [command, sub, arg] = args;
+  const action = command === "forum" ? "forum " + (sub || "list") : command;
+  const limit =
+    action === "forum read" ? 3 : ["daemon", "hook", "accept", "done", "forum"].includes(command) ? 2 : 1;
+  if (args.length > limit) throw new TypeError("Unexpected argument for " + action);
+  const flags = new Set(("dir json session " + (allowed[action] || "")).split(" "));
+  for (const { kind, name } of tokens) {
+    if (kind !== "option") continue;
+    if (!flags.has(name)) throw new TypeError("Unexpected --" + name + " for " + action);
+    if (!options[name].multiple) flags.delete(name);
+  }
+  for (const name of ["session", "to", "dir", "id", "hsid", "channel"]) {
+    if (f[name] !== undefined && !f[name].trim()) throw new TypeError("Empty --" + name);
+  }
+  if (f.id && (action === "forum read" ? arg : command !== "ack" && sub)) {
+    throw new TypeError("Pass an ID only once");
+  }
+  if (messageOptions.split(" ").filter((name) => f[name] !== undefined).length > 1)
+    throw new TypeError("Choose one message body or body file");
+  if (f.trigger && f["no-trigger"]) throw new TypeError("Choose --trigger or --no-trigger");
+  if (command === "done" && f.status !== undefined) {
+    if (!["done", "failed"].includes(f.status) || f.failed)
+      throw new TypeError("Choose --failed or --status done|failed");
+  }
+}
 
 function print(value) {
   if (value === undefined) return;
@@ -139,12 +200,11 @@ function forumText(data) {
 }
 
 async function main() {
-  const {
-    values: f,
-    positionals: [command, sub, arg],
-  } = parseArgs({ options, allowPositionals: true });
+  const { values: f, positionals, tokens } = parseArgs({ options, allowPositionals: true, tokens: true });
+  const [command, sub, arg] = positionals;
   if (f.version) return JSON.parse(readFileSync(new URL("./package.json", import.meta.url))).version;
   if (!command || command === "help" || f.help) return usage;
+  validateArgs(f, positionals, tokens);
   if (command === "daemon") return daemon(sub || "status", f.dir);
   const client = createClient({ dir: f.dir });
   const { get, post } = client;
@@ -170,10 +230,25 @@ async function main() {
       const { runHook } = await import("./src/hooks.mjs");
       const harness = need("harness", f.harness);
       if (!["claude", "codex", "codex-notify"].includes(harness)) throw new TypeError("Unsupported hook harness");
+      if (process.env.ROSTER_DISABLE === "1") return;
+      let event;
       try {
-        await runHook(harness, JSON.parse(sub || readFileSync(0, "utf8")), client);
+        event = JSON.parse(sub || readFileSync(0, "utf8"));
+        await runHook(harness, event, client);
       } catch (error) {
-        console.error("Roster hook:", error.message);
+        if (process.env.ROSTER_STRICT === "1") {
+          if (event?.hook_event_name === "PreToolUse") {
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "deny",
+                permissionDecisionReason: "Roster failed to check this tool.",
+              },
+            };
+          }
+          throw new TypeError("Roster hook could not process the event", { cause: error });
+        }
+        console.error("Roster hook:", event ? error.message : "Invalid JSON");
       }
       return;
     }
@@ -209,7 +284,9 @@ async function main() {
     case "scan":
       return post("/" + command);
     case "panel": {
-      const { url } = await post("/panel");
+      const link = await post("/panel");
+      if (f.json) return link;
+      const { url } = link;
       if (!f["no-open"]) {
         const open =
           process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
@@ -343,11 +420,12 @@ async function main() {
       return post("/dispatch/done", {
         session,
         id: need("id", sub || f.id),
-        status: f.failed ? "failed" : "done",
+        status: f.failed ? "failed" : (f.status ?? "done"),
         note: f.note || f.result,
       });
     case "dispatches": {
       const r = await get("/dispatches", {
+        id: f.id,
         session: f.all ? undefined : session,
         status: f.status,
         limit: f.limit,
