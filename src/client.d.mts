@@ -149,7 +149,7 @@ type Position = { after?: number; wait?: number };
 type Forum = { session?: string; channel?: string; cwd?: string };
 type OK = { ok: true };
 type Empty = Record<string, never>;
-type Health = OK & { version: string; pid: number; seq: number };
+type Health = { ok: boolean; version: string; pid: number; seq: number };
 type Delivery = { delivery: string; seq: number };
 type Job = OK & { dispatch: Dispatch; alreadyTerminal?: boolean };
 
@@ -191,7 +191,10 @@ export interface PostRoutes {
       ),
     OK & { released?: string[]; skipped?: string },
   ];
-  "/share": [Actor & { key: string; with: string; user: string }, OK & { key: string; members: string[] }];
+  "/share": [
+    Actor & { key: string; with: string; user: string },
+    OK & { key: string; display: string; members: string[] },
+  ];
   "/unshare": [Actor & { key: string }, OK];
   "/post": [Actor & Message, OK & ({ deduped: true; seq: number } | (Delivery & { warn: string[] }))];
   "/dispatch": [

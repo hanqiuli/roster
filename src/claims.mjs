@@ -170,6 +170,16 @@ export class ClaimIndex {
     return result;
   }
 
+  hasExact(parsed) {
+    if (!parsed) return false;
+    let node = this.#root;
+    for (const part of segments(parsed)) {
+      node = node.children.get(part);
+      if (!node) return false;
+    }
+    return node.entries.size > 0;
+  }
+
   *owned(id) {
     const keys = this.#owners.get(id);
     if (!keys) return;

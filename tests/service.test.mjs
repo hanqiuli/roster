@@ -61,6 +61,29 @@ test("missing or stale actors cannot act through a namesake or change a forum", 
   assert.equal((await request("/forum/posts")).total, 0);
 });
 
+test("equivalent file spellings grant one lease, and shares return a reusable key", async (t) => {
+  const { request } = await agents(t);
+  const session = "alpha";
+  const files = ["file:/project/x", "dir:/project/z/../x", "file:///project/x"];
+  const guard = await request("/guard", { session, files });
+  assert.equal(guard.claims.length, 1);
+  await request("/release", { session, key: guard.claims[0].key, autoOnly: true });
+  const share = await request("/share", { session, key: files[0], with: "beta", user: "Edit together" });
+  await request("/unshare", { session, key: share.key });
+  await request("/claim", { session, key: "x".repeat(8192) }, 400);
+  assert.deepEqual((await request("/board")).claims, []);
+});
+
+test("a requested name cannot silently resume a different harness conversation", async (t) => {
+  const { request } = await agents(t);
+  for (const route of ["/hello", "/join"]) {
+    await request(route, { session: "unexpected", harness: "test", hsid: "alpha-1", task: "wrong" }, 409);
+  }
+  await request("/join", { hsid: "alpha-1", harness: "test", task: "wrong" }, 409);
+  await request("/hello", { session: "prototype" }, 400);
+  assert.equal((await request("/whoami?session=alpha")).task, "");
+});
+
 test("an atomic guard grants only one racing patch and leaves no partial leases", async (t) => {
   const s = await agents(t);
   const overlapping = (session) =>

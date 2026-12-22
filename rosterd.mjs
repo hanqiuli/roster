@@ -100,7 +100,11 @@ const server = createServer(async (req, res) => {
   const auth = req.headers.authorization;
   const readPanel = panel?.expires > Date.now() && auth === "Bearer " + panel.key && route === "GET /board";
   if (auth !== "Bearer " + token && !readPanel) return fail(401, "Use the token in your private daemon.json");
-  if (route === "GET /healthz") return send(200, { ok: true, pid: process.pid, seq: service.sequence(), version });
+  const unavailable = () =>
+    fail(503, "Storage error. Stop the daemon, inspect daemon.log and restore a consistent profile.");
+  if (route === "GET /healthz")
+    return send(200, { ok: !service.storageFailure, pid: process.pid, seq: service.sequence(), version });
+  if (service.storageFailure && route !== "POST /shutdown") return unavailable();
   if (route === "GET /events/sse") return service.stream(res);
   const handler = service.routes[route];
   if (!handler && route !== "POST /shutdown" && route !== "POST /panel") return fail(404, "No such route");
@@ -124,6 +128,7 @@ const server = createServer(async (req, res) => {
       closeProfile();
       return send(200, { ok: true, pid: process.pid });
     }
+    if (service.storageFailure) return unavailable();
     if (route === "POST /panel") {
       if (!panel || panel.expires < Date.now() + 60_000) {
         panel = { key: randomBytes(32).toString("hex"), expires: Date.now() + 8 * 3600_000 };
@@ -132,14 +137,13 @@ const server = createServer(async (req, res) => {
     }
     if (!service.checkSession(route, input)) return fail(404, "Unknown or ended session. Run hello first.");
     const result = readPanel ? service.panelBoard() : await handler(input, res);
-    if (!stopping) {
-      if (immediate.has(route)) service.saveNow();
-      else service.flushClaims();
-    }
+    if (service.storageFailure) return unavailable();
+    if (!stopping) service.commit(immediate.has(route));
     if (typeof result === "string") return send(200, result, "text/markdown");
     return send(result?.code || 200, result);
   } catch (error) {
     console.error(route, error.message);
+    if (service.storageFailure) return unavailable();
     return fail(500, "Request failed. See daemon.log");
   }
 });
@@ -154,7 +158,7 @@ server.on("error", (error) => {
 });
 server.listen(port, "127.0.0.1", async () => {
   service = await import("./src/roster.mjs");
-  service.flushClaims();
+  service.commit(true);
   const tmp = pointer + "." + process.pid + ".tmp";
   writeFileSync(tmp, JSON.stringify({ port, pid: process.pid, started: Date.now(), version, token }), {
     mode: 0o600,
@@ -165,7 +169,7 @@ server.listen(port, "127.0.0.1", async () => {
 });
 
 function closeProfile() {
-  service.saveNow();
+  if (!service.storageFailure) service.commit(true);
   if (JSON.parse(readFileSync(pointer, "utf8")).token === token) unlinkSync(pointer);
   stopping = true;
   // 'finish' only hands bytes to the operating system. Wait for the sockets to close.

@@ -6,8 +6,8 @@ import { createLeases } from "./leases.mjs";
 import { normKey } from "./claims.mjs";
 import { createWake } from "./wake.mjs";
 import { setting } from "./config.mjs";
-import { state, save, saveNow, flushClaims, markClaim } from "./state.mjs";
-export { saveNow, flushClaims };
+import { state, save, commit, storageFailure, markClaim } from "./state.mjs";
+export { commit, storageFailure };
 export const sequence = () => state.seq;
 const DIR = process.env.ROSTER_DIR;
 const IDLE_MS = setting("IDLE_MS", 10 * 60_000);
@@ -27,6 +27,7 @@ const PASSIVE_KINDS = new Set(["ack", "fyi", "done", "noted", "shared", "unshare
 const log = (msg) => console.error(new Date().toISOString(), msg);
 const {
   routes: leaseRoutes,
+  hasClaim,
   claimsOf,
   releaseAllOf,
   prune,
@@ -49,10 +50,15 @@ const sseClients = new Set(); // http.ServerResponse
 function broadcastSSE(eventName, payload) {
   if (!sseClients.size) return;
   const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const res of sseClients) {
-    if (res.writableLength > 1_000_000) res.destroy();
-    else res.write(frame);
-  }
+  const recipients = [...sseClients];
+  setImmediate(() => {
+    if (storageFailure || closing) return;
+    for (const res of recipients) {
+      if (!sseClients.has(res)) continue;
+      if (res.writableLength > 1_000_000) res.destroy();
+      else res.write(frame);
+    }
+  });
 }
 
 const keepAlive = setInterval(() => {
@@ -111,8 +117,13 @@ function emit(ev) {
   return ev.seq;
 }
 
+let notification;
 function notifyWaiters() {
-  for (const wake of waiters) wake();
+  if (!waiters.size || notification) return;
+  notification = setImmediate(() => {
+    notification = undefined;
+    for (const wake of waiters) wake(!!storageFailure);
+  });
 }
 
 function longPoll(check, waitMs, response) {
@@ -203,12 +214,13 @@ function liveIds() {
 }
 
 function isLive(id) {
-  if (closing) return false;
+  if (closing || storageFailure) return false;
   const s = state.sessions[id];
   return !!s && (s.status === "active" || s.status === "idle");
 }
 
 function sweep() {
+  if (closing || storageFailure) return;
   const now = Date.now();
   const live = Object.values(state.sessions).filter((s) => s.status !== "left" && s.status !== "gone");
   const alive = probe([...new Set(live.filter((s) => s.pid).map((s) => s.pid))]);
@@ -482,9 +494,7 @@ function board(format) {
     dispatches: allDispatches.slice(0, 40),
     forums,
     decisions: state.events.filter((e) => e.kind === "decision").slice(-15),
-    handoffs: state.events
-      .filter((e) => e.kind === "handoff" && !state.claims[e.key || ""] && !e.taken)
-      .slice(-10),
+    handoffs: state.events.filter((e) => e.kind === "handoff" && !e.taken && !hasClaim(e.key)).slice(-10),
     recent: state.events.slice(-20),
     seq: state.seq,
   };
@@ -516,6 +526,8 @@ export const routes = {
     const harness = b.harness || "unknown";
     const hsid = b.hsid || b.session || null;
     let s = findByHarness(harness, hsid);
+    if (s && b.session && s.id !== b.session)
+      return { code: 409, error: "Conversation already has a different session" };
     const pid = b.pid ? Number(b.pid) : null;
     const tmux = normTmux(b.tmux);
     const team = b.team ? String(b.team).trim() : "";
@@ -629,7 +641,9 @@ export const routes = {
 
   "POST /join": async (b) => {
     const id = b.session;
-    if (id && isLive(id) && !b.rejoin) return { code: 409, error: "Session already active" };
+    const existing = findByHarness(b.harness || "unknown", b.hsid || id);
+    if (!b.rejoin && ((id && isLive(id)) || (existing && isLive(existing.id))))
+      return { code: 409, error: "Session already active" };
     const r = await routes["POST /hello"]({ ...b, hsid: b.hsid || id });
     if (r.session && b.focus) state.sessions[r.session].focus = b.focus;
     return r;

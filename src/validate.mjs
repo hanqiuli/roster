@@ -1,6 +1,6 @@
 const idPattern = /^[a-zA-Z0-9_.-]{1,128}$/;
 export function validId(id) {
-  return typeof id === "string" && idPattern.test(id) && !(id in Object.prototype);
+  return typeof id === "string" && idPattern.test(id) && id !== "prototype" && !(id in Object.prototype);
 }
 
 export function validate(input, method) {

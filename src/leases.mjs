@@ -4,6 +4,10 @@ import { setting } from "./config.mjs";
 const leaseMs = setting("LEASE_MS", 45 * 60_000);
 const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
 const bad = (error) => ({ error, code: 400 });
+function grantKey(raw) {
+  const key = normKey(raw);
+  return key && key.key.length <= 8192 ? key : null;
+}
 
 export function createLeases({ state, emit, isLive, save, markClaim }) {
   const index = new ClaimIndex(state.claims);
@@ -176,7 +180,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
 
   const handlers = {
     "POST /claim"(b) {
-      const want = normKey(b.key);
+      const want = grantKey(b.key);
       if (!want) return bad("Invalid key. Use file:/absolute/path, pod:host, or task:slug.");
       if (b.mode !== undefined && b.mode !== "x" && b.mode !== "s") return bad("Mode must be x or s");
       const hits = conflicts(want, b.mode || "x", b.session);
@@ -184,9 +188,10 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     },
 
     "POST /guard"({ session, files = [], keys = [] }) {
-      const edits = [...new Set(files)].map(normKey);
+      const paths = files.map(grantKey);
       const remote = keys.map(normKey);
-      if (edits.some((k) => k?.scheme !== "file") || remote.includes(null)) return bad("Invalid guard key");
+      if (paths.some((k) => k?.scheme !== "file") || remote.includes(null)) return bad("Invalid guard key");
+      const edits = [...new Map(paths.map((file) => [file.key, file])).values()];
       // The full check and all grants run synchronously in one turn of the event loop.
       for (const file of edits) {
         const hits = conflicts(file, "x", session);
@@ -229,7 +234,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     },
 
     "POST /share"(b) {
-      const want = normKey(b.key);
+      const want = grantKey(b.key);
       if (want?.scheme !== "file") return bad("Only file keys can be co-owned");
       if (!b.user?.trim()) return bad("Quote the user's explicit instruction in --user");
       const peers = [
@@ -264,7 +269,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
           key: want.key,
         });
       save();
-      return { ok: true, key: want.display, members };
+      return { ok: true, key: want.key, display: want.display, members };
     },
 
     "POST /unshare"(b) {
@@ -293,5 +298,5 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     },
   };
 
-  return { routes: handlers, claimsOf, releaseAllOf, prune };
+  return { routes: handlers, claimsOf, releaseAllOf, prune, hasClaim: (key) => index.hasExact(normKey(key)) };
 }
