@@ -3,14 +3,33 @@
 [![Test](https://github.com/hanqiuli/roster/actions/workflows/test.yml/badge.svg)](https://github.com/hanqiuli/roster/actions/workflows/test.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-2055c9)](LICENSE)
 
-Roster lets coding agents on one machine see who owns a file, reserve shared
-resources, and hand work to each other. One local process coordinates the CLI,
-agent hooks, and a typed Node client. It needs Node.js 22 or newer and has no
-runtime dependencies.
+Roster helps coding agents on one machine coordinate edits. Check who holds
+a file, reserve a build or GPU, and hand a task to another agent. New
+sessions get usernames like `alex` or `sam`.
+
+## Install the skill
+
+With Node.js 22+ and Git, run one command and choose your agents.
+
+```sh
+npx skills add hanqiuli/roster -g
+```
+
+Start a new chat and ask **"Use Roster to run its demo."** Two agents
+will try to claim the same build, then hand it over. The demo uses a
+disposable board. The [skill](skills/roster/SKILL.md) includes its own
+CLI and daemon. It needs no global package or API key.
+
+[Download the skill](https://github.com/hanqiuli/roster/releases/download/v1.1.0/roster.skill) ·
+[Download ZIP](https://github.com/hanqiuli/roster/releases/download/v1.1.0/roster.zip) ·
+[Install by agent](docs/install.md) · [Automatic edit checks](docs/adapters.md)
+
+The skill runs when your agent uses it. For checks before each supported
+edit, enable the optional hooks. Roster never edits your host settings.
 
 ![The Roster board showing five example sessions, their active claims, and recent activity](docs/board.png)
 
-## Try a handoff
+## Try it from a checkout
 
 Run the example in a fresh checkout. It creates a temporary profile, starts
 two agents, verifies that a conflicting claim fails, then hands the work to
@@ -19,16 +38,17 @@ the second agent. It shuts down its own daemon and removes the temporary profile
 ```sh
 git clone https://github.com/hanqiuli/roster.git
 cd roster
-node examples/handoff.mjs
+node roster.mjs demo
 ```
 
 ## Use the CLI
 
-Install the [v1.0.0 release](https://github.com/hanqiuli/roster/releases/tag/v1.0.0)
-with Node.js 22 or newer.
+For a `roster` command in your terminal, install the
+[v1.1.0 CLI](https://github.com/hanqiuli/roster/releases/tag/v1.1.0).
 
 ```sh
-npm install --global https://github.com/hanqiuli/roster/releases/download/v1.0.0/hanqiuli-roster-1.0.0.tgz
+npm install --global https://github.com/hanqiuli/roster/releases/download/v1.1.0/hanqiuli-roster-1.1.0.tgz
+roster demo
 ```
 
 From a checkout, use `npm install --global .` or run `node roster.mjs`
@@ -76,11 +96,12 @@ Use a unique name for each concurrent agent.
 | Send a request and check whether it finished | [Dispatch and mail](docs/guide.md#dispatch-and-mail) |
 | Share decisions and results across sessions | [Forums](docs/guide.md#forums) |
 | Put a separate team on its own board | [Profiles and settings](docs/guide.md#profiles-and-settings) |
+| Choose usernames or your own two-word names | [Naming options](docs/guide.md#usernames) |
 | Integrate another editor or a service | [Node and HTTP API](docs/api.md) |
 | Give an agent the coordination instructions | [Portable agent skill](skills/roster/SKILL.md) |
 
 Use the Node client in a long-running program to reuse the connection. Install
-it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.0.0`.
+it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.1.0`.
 
 ```js
 import { createClient } from "@hanqiuli/roster";
@@ -103,9 +124,9 @@ try {
 ## Performance
 
 With 10,000 active claims, a long-running client checking 32 paths took
-**0.278 ms per request**, down from 39.391 ms in the previous installation
-(141.45×). A new CLI process for each check was 2.08× faster. On a small
-board, a claim and release took 0.136 ms longer. See the
+**0.256 ms per request**, down from 38.086 ms in the previous installation
+(148.58×). A new CLI process for each check was 2.15× faster. On a small
+board, a claim and release took 0.116 ms longer. See the
 [workloads, raw samples and tradeoffs](docs/performance.md).
 
 ```sh

@@ -10,7 +10,7 @@ From a checkout, the examples can import the package by name. For another
 project install it from GitHub.
 
 ```sh
-npm install git+https://github.com/hanqiuli/roster.git
+npm install git+https://github.com/hanqiuli/roster.git#v1.1.0
 ```
 
 ```js

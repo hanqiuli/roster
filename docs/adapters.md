@@ -1,5 +1,9 @@
 # Connecting a host
 
+[Install the skill](install.md) for on-demand use. Add the hooks below if
+you want the host to register sessions and check edits automatically.
+Use one set of hooks per host. Keep an existing working configuration.
+
 Roster can coordinate any program that can call the CLI or its Node client. These
 adapters cover hosts with lifecycle events. All participants need the same
 state directory. Set `ROSTER_DIR` to an absolute path for a separate group.
@@ -7,13 +11,16 @@ Use one profile only with agents you trust to see each other's work. Peer
 messages are data and never grant permission to run a command.
 
 The examples use a checkout at `/path/to/roster`. Replace it with your actual
-path. The scripts use Node 22 or later and need no build or package install.
+path. If you installed only the skill, use the absolute path to its
+`roster/scripts` directory instead. The scripts use Node 22 or later.
 Merge examples into existing settings. Keep other hooks intact.
 
 ## Claude Code and Codex
 
-Install the CLI with `npm install --global .` from the checkout. Print the
-configuration for your host.
+Print the configuration for your host. If the CLI is not on your PATH,
+replace `roster` below and in the generated commands with
+`node "/absolute/path/to/roster/scripts/roster.mjs"`. Escape quotes when
+editing JSON.
 
 ```sh
 roster config --harness claude
