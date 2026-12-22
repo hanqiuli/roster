@@ -1,9 +1,9 @@
 # Performance
 
 On a board with **10,000 active claims**, checking 32 paths over a warm
-connection took **0.274 ms** per request during sustained use, down from
-**41.529 ms** in the earlier installation. That is a **151.36×** ratio of
-medians. Starting a new CLI for each check gave a **2.12×** improvement.
+connection took **0.278 ms** per request during sustained use, down from
+**39.391 ms** in the earlier installation. That is a **141.45×** ratio of
+medians. Starting a new CLI for each check gave a **2.08×** improvement.
 On a small board, the same sustained request was essentially unchanged.
 
 These measurements apply to the workloads below. They do not predict
@@ -26,9 +26,9 @@ included in this repository.
 
 | Comparison at 10,000 claims | Fixed batch | Sustained | Fresh CLI |
 | --- | ---: | ---: | ---: |
-| [Previous installation](../bench/results/original.json) | 116.09× | 151.36× | 2.12× |
-| [Previous lookup on today's server](../bench/results/touch.json) | 83.72× | 123.91× | 2.05× |
-| [Linear scan without a per-key array](../bench/results/linear.json) | 42.24× | 60.28× | 1.53× |
+| [Previous installation](../bench/results/original.json) | 119.29× | 141.45× | 2.08× |
+| [Previous lookup on today's server](../bench/results/touch.json) | 84.74× | 116.70× | 1.98× |
+| [Linear scan without a per-key array](../bench/results/linear.json) | 42.20× | 61.91× | 1.53× |
 
 The original installation was a machine-specific version outside this
 repository. Its results are historical measurements. `bench:touch`
@@ -38,8 +38,8 @@ reconstructs its lookup for live, non-expiring claims. It enumerates
 directly. This avoids an allocation and provides a faster scan to compare
 against. See the [reference code](../bench/reference.mjs).
 
-The three comparisons ran separately. On the original comparison, all nine
-sustained rounds exceeded 100×. With the public reconstruction, eight of
+The three comparisons ran separately. Against the original version, eight of
+nine sustained rounds exceeded 100×. With the public reconstruction, six of
 nine did. The linear scan comparison stayed below 100×. A specific ratio
 is sensitive to machine load, path distribution and connection overhead.
 
@@ -55,7 +55,9 @@ node bench/run.mjs --workload history --profile ./profiles > history.json
 
 ## Measurements against the previous installation
 
-Tests ran on an Apple M4 Pro, macOS arm64, Node.js 22.22.3. Each row is
+Tests ran on an Apple M4 Pro, macOS arm64, Node.js 22.22.3, using
+[this revision](https://github.com/hanqiuli/roster/commit/d69814f2cb7c2b4b933248850d25f592a7663eb3).
+Each row is
 the median of nine rounds of sequential requests on a shared machine.
 The range shows the fastest and slowest **round means** for the new code,
 not individual request percentiles. Times are in milliseconds per operation.
@@ -64,21 +66,21 @@ unrounded medians. A ratio below one means the operation slowed down.
 
 | Workload | Ops/round | Previous ms | New ms | Ratio | New range, ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Small · check fixed paths | 100 | 0.277 | 0.241 | 1.15× | 0.198–0.425 |
-| Small · check rotating paths | 100 | 0.205 | 0.203 | 1.01× | 0.165–0.246 |
-| Small · check via CLI | 1 | 43.587 | 38.050 | 1.15× | 37.238–40.589 |
-| Small · reject a conflict | 50 | 0.162 | 0.177 | 0.92× | 0.150–0.236 |
-| Small · claim and release | 20 | 0.255 | 0.365 | 0.70× | 0.305–0.437 |
-| Large · check fixed paths | 10 | 37.416 | 0.322 | 116.09× | 0.246–0.438 |
-| Large · check rotating paths | 100 | 41.529 | 0.274 | 151.36× | 0.212–0.327 |
-| Large · check via CLI | 1 | 83.722 | 39.576 | 2.12× | 38.428–41.407 |
-| Large · reject a conflict | 50 | 1.645 | 0.204 | 8.07× | 0.188–0.241 |
-| Large · claim and release | 20 | 1.794 | 0.424 | 4.23× | 0.333–0.506 |
-| History · board | 12 | 22.653 | 0.354 | 63.97× | 0.253–0.491 |
-| History · board via CLI | 1 | 66.307 | 38.663 | 1.72× | 36.871–51.292 |
-| History · list channels | 12 | 24.463 | 0.288 | 84.89× | 0.261–0.404 |
-| History · read one post | 12 | 23.883 | 0.335 | 71.32× | 0.249–0.462 |
-| History · read rotating posts | 100 | 23.153 | 0.244 | 94.97× | 0.187–0.298 |
+| Small · check fixed paths | 100 | 0.274 | 0.237 | 1.16× | 0.180–0.422 |
+| Small · check rotating paths | 100 | 0.190 | 0.183 | 1.04× | 0.159–0.226 |
+| Small · check via CLI | 1 | 44.246 | 39.427 | 1.12× | 39.039–41.150 |
+| Small · reject a conflict | 50 | 0.148 | 0.169 | 0.88× | 0.135–0.232 |
+| Small · claim and release | 20 | 0.265 | 0.401 | 0.66× | 0.341–0.424 |
+| Large · check fixed paths | 10 | 39.650 | 0.332 | 119.29× | 0.284–0.500 |
+| Large · check rotating paths | 100 | 39.391 | 0.278 | 141.45× | 0.213–0.467 |
+| Large · check via CLI | 1 | 84.062 | 40.338 | 2.08× | 38.362–46.433 |
+| Large · reject a conflict | 50 | 1.589 | 0.206 | 7.72× | 0.199–0.253 |
+| Large · claim and release | 20 | 1.859 | 0.428 | 4.35× | 0.365–0.518 |
+| History · board | 12 | 22.615 | 0.295 | 76.55× | 0.242–0.470 |
+| History · board via CLI | 1 | 65.111 | 39.543 | 1.65× | 38.569–42.683 |
+| History · list channels | 12 | 22.881 | 0.289 | 79.04× | 0.240–0.358 |
+| History · read one post | 12 | 22.306 | 0.393 | 56.77× | 0.263–0.412 |
+| History · read rotating posts | 100 | 22.985 | 0.235 | 97.83× | 0.170–0.296 |
 
 ## What the harness checks
 
@@ -113,6 +115,6 @@ Those indexes trade memory and initial indexing time for lower lookup cost.
 
 The [claim journal](../src/state.mjs) appends changes before a successful
 reply. The earlier implementation deferred writes. On small boards the
-new claim and release took 0.110 ms more per pair. Retaining that write
+new claim and release took 0.136 ms more per pair. Retaining that write
 protects a completed grant across a daemon crash. See the [storage
 limits](../SECURITY.md#recovery) for power loss and cross-file consistency.

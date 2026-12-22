@@ -24,9 +24,15 @@ node examples/handoff.mjs
 
 ## Use the CLI
 
-Install from the checkout with `npm install --global .` or run
-`node roster.mjs` in place of `roster`. The first command starts the local
-daemon on demand.
+Install the [v1.0.0 release](https://github.com/hanqiuli/roster/releases/tag/v1.0.0)
+with Node.js 22 or newer.
+
+```sh
+npm install --global https://github.com/hanqiuli/roster/releases/download/v1.0.0/hanqiuli-roster-1.0.0.tgz
+```
+
+From a checkout, use `npm install --global .` or run `node roster.mjs`
+in place of `roster`. The first command starts the local daemon on demand.
 
 ```sh
 roster hello --session editor --task "Update the parser" --manual
@@ -74,7 +80,7 @@ Use a unique name for each concurrent agent.
 | Give an agent the coordination instructions | [Portable agent skill](skills/roster/SKILL.md) |
 
 Use the Node client in a long-running program to reuse the connection. Install
-it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git`.
+it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.0.0`.
 
 ```js
 import { createClient } from "@hanqiuli/roster";
@@ -97,13 +103,14 @@ try {
 ## Performance
 
 With 10,000 active claims, a long-running client checking 32 paths took
-**0.274 ms per request**, down from 41.529 ms in the previous installation
-(151×). A new CLI process for each check was 2.12× faster. On a small
-board, a claim and release took 0.110 ms longer. See the
+**0.278 ms per request**, down from 39.391 ms in the previous installation
+(141.45×). A new CLI process for each check was 2.08× faster. On a small
+board, a claim and release took 0.136 ms longer. See the
 [workloads, raw samples and tradeoffs](docs/performance.md).
 
 ```sh
 npm test
+npm run stress
 npm run bench
 npm run bench:touch
 npm run bench:compare
