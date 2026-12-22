@@ -2,9 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-
-import { validId } from "./validate.mjs";
 
 const OMP_SESSIONS = process.env.ROSTER_OMP_SESSIONS;
 
@@ -142,39 +139,4 @@ function repoRoot(cwd) {
   return null;
 }
 
-const ADJ =
-  "amber alpine ash atlas azure bright cedar coral dusk gold green jade lake lunar mint moss navy north olive pine polar quiet red river silver solar stone teal west wild winter".split(
-    " ",
-  );
-const NOUN =
-  "badger bear birch comet crane dolphin dove eagle elm falcon fern finch fox gecko gull hare hawk heron ibis jay kite lark lynx maple otter owl puma raven reed seal sparrow swift wolf".split(
-    " ",
-  );
-function hash32(s) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h;
-}
-
-function allocId(sessions, cwd, hint, seed) {
-  const taken = new Set(Object.keys(sessions));
-  if (hint) {
-    const base = String(hint)
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-    if (validId(base) && !taken.has(base)) return base;
-  }
-  let h = hash32(String(seed || cwd || Math.random()));
-  for (let i = 0; i < 4096; i++) {
-    const name = `${ADJ[h % ADJ.length]}-${NOUN[Math.floor(h / ADJ.length) % NOUN.length]}`;
-    if (!taken.has(name)) return name;
-    h = hash32(`${name}#${i}`);
-  }
-  return "agent-" + randomUUID();
-}
-
-export { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot, allocId };
+export { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot };

@@ -64,7 +64,7 @@ const resource = { uri, name: "footer", mimeType: "application/json" };
 const tool = {
   name: "statusline",
   title: "Roster and context",
-  description: "Show the roster codename and context usage.",
+  description: "Show the Roster username and context usage.",
   inputSchema: { type: "object", properties: {} },
   _meta: { "openai/ui": { entrypoints: [{ type: "statusline", resourceUri: uri }] } },
 };

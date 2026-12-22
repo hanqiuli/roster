@@ -1,5 +1,6 @@
 import path from "node:path";
-import { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot, allocId } from "./presence.mjs";
+import { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot } from "./presence.mjs";
+import { createNameAllocator } from "./names.mjs";
 import { age, formatBoard } from "./board.mjs";
 import { createForums } from "./forums.mjs";
 import { createLeases } from "./leases.mjs";
@@ -10,6 +11,7 @@ import { state, save, commit, storageFailure, markClaim } from "./state.mjs";
 export { commit, storageFailure };
 export const sequence = () => state.seq;
 const DIR = process.env.ROSTER_DIR;
+const allocId = createNameAllocator(DIR, state.sessions);
 const IDLE_MS = setting("IDLE_MS", 10 * 60_000);
 const ORPHAN_TTL_MS = setting("ORPHAN_TTL_MS", 30 * 60_000);
 const TOUCH_TTL_MS = setting("TOUCH_TTL_MS", 60 * 60_000);
@@ -382,7 +384,7 @@ function brief(id, after, mode, terse, withMail = true) {
 
   if (mode === "start") {
     L.push(
-      `your-codename: ${me.id}${me.repo ? ` (repo ${path.basename(me.repo)})` : ""}${me.team ? ` [team:${me.team}]` : ""}. Pass this name with --session.`,
+      `your-username: ${me.id}${me.repo ? ` (repo ${path.basename(me.repo)})` : ""}${me.team ? ` [team:${me.team}]` : ""}. Pass this name with --session.`,
     );
     L.push(`live-peers: ${peers.length}`);
     for (const p of peers) {
@@ -542,7 +544,7 @@ export const routes = {
     const tmux = normTmux(b.tmux);
     const team = b.team ? String(b.team).trim() : "";
     if (!s) {
-      const id = String(b.session || allocId(state.sessions, b.cwd, b.hint, `${harness}:${hsid || b.cwd || ""}`));
+      const id = b.session || allocId(`${harness}:${hsid || b.cwd || ""}`, b.hint);
       if (state.sessions[id]) return { code: 409, error: "Session name already registered" };
       s = {
         id,
@@ -721,7 +723,7 @@ export const routes = {
     if (!body.trim()) return { error: "Missing body", code: 400 };
     const to = String(b.to || "*");
     if (to !== "*" && !state.sessions[to])
-      return { error: `unknown recipient '${to}'. use a codename from the board`, code: 404 };
+      return { error: `unknown recipient '${to}'. use a username from the board`, code: 404 };
     if (to === from) return { error: "cannot post to yourself", code: 400 };
     const topic = b.topic || "general";
     const key = kind === "handoff" ? normKey(b.key)?.key : b.key;
@@ -774,7 +776,7 @@ export const routes = {
     if (!touchBudget(sender)) return { error: "posting rate limit reached", code: 429 };
     const to = String(b.to || "").trim();
     if (!to || !state.sessions[to])
-      return { error: `unknown recipient '${to}'. use a live codename from the board`, code: 404 };
+      return { error: `unknown recipient '${to}'. use a live username from the board`, code: 404 };
     if (to === from) return { error: "cannot dispatch to yourself", code: 400 };
     const title = String(b.title || "").trim();
     const body = String(b.body || "").trim();

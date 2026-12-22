@@ -38,6 +38,31 @@ process, or misses its manual timeout gives them up.
 existing session. Without either, the CLI tries to find a registered process
 in its ancestry. Specify a name when several processes share a shell.
 
+### Usernames
+
+New sessions get a first name such as `alex` or `sam`. A number keeps names
+distinct, even while an earlier session's mailbox is retained. Roster never
+needs your operating system username. Use `--hint reviewer` to request a
+name when it is free. Use `join --session reviewer --task "Review changes"`
+to require that exact name and reject an active conflict.
+
+For a different naming style, save `names.json` inside the
+[profile directory](#profiles-and-settings). Run `roster daemon status` to
+find it. Here is a private list for names like `north-team`.
+
+```json
+{
+  "prefixes": ["north", "south"],
+  "suffixes": ["team", "desk"]
+}
+```
+
+Each list must be nonempty with unique words. Use 1 to 48 lowercase
+letters or digits per word, starting with a letter. The file must be a
+regular file up to 64 KiB. Restart the daemon to reload it. A malformed
+list prevents startup. Move the file out of the profile and start again
+to restore the defaults. Existing sessions keep their names.
+
 ## Resource keys
 
 Use the smallest key that covers the work. The colon selects the resource

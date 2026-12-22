@@ -8,7 +8,7 @@ import { createClient, RosterError } from "./src/client.mjs";
 const usage = [
   "roster <command> [--session ID] [--dir DIR] [--json]",
   "",
-  "  hello [--session ID] [--harness NAME] [--hsid ID] [--task TEXT] [--pid PID | --manual]",
+  "  hello [--session ID | --hint NAME] [--harness NAME] [--hsid ID] [--task TEXT] [--pid PID | --manual]",
   "  join --task TEXT                  Register a manual session",
   "  beat [--task TEXT] [--focus TEXT] Update your presence",
   "  whoami | brief | peers | board    Check status and changes",

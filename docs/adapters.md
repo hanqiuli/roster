@@ -118,7 +118,7 @@ host. It releases the session on shutdown.
 
 ## Status lines
 
-The status line reads the codename recorded by a matching hook. It can show
+The status line reads the username recorded by a matching hook. It can show
 the model and context usage without a running daemon.
 
 For Antigravity or Claude Code, configure a command that receives the host's
