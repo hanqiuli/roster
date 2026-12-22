@@ -296,3 +296,133 @@ test("concurrent requests serialize per channel and emit a single event per UUID
   );
   assert.deepEqual(result.posts[0].mentions, ["alex.two"]);
 });
+
+test("cold and evicted indexes reconcile receipts before a truncated ID is reused", async (t) => {
+  for (const cold of [true, false]) {
+    const { options, post, posts, read, file } = fixture(t);
+    const reader = { session: "red-fish" };
+    await post({ body: "first" });
+    const end = fs.statSync(file).size;
+    await post({ body: "lost" });
+    await posts(reader);
+    for (const id of ["p00001", "p00002"]) await read({ ...reader, id });
+    if (!cold) for (let n = 0; n < 130; n++) await post({ channel: "channel" + n });
+    fs.truncateSync(file, end);
+    const routes = cold
+      ? createForums({ ...options, state: structuredClone(options.state) }).routes
+      : { "POST /forum/post": post, "GET /forum/posts": posts };
+    const replacement = await routes["POST /forum/post"]({
+      session: "blue-bird",
+      title: "Recovered",
+      body: "replacement",
+    });
+    assert.equal(replacement.id, "p00002");
+    const list = await routes["GET /forum/posts"](reader);
+    assert.deepEqual(
+      list.posts.map((row) => [row.isNew, row.readers]),
+      [
+        [false, ["red-fish"]],
+        [true, []],
+      ],
+    );
+  }
+});
+
+test("replacement with identical IDs clears stale receipts, while external appends retain them", async (t) => {
+  const { post, posts, read, options, state, file } = fixture(t);
+  const reader = { session: "red-fish" };
+  await post({ body: "🎲 one" });
+  await post({ body: "🎲 two" });
+  await posts(reader);
+  await read({ ...reader, id: "p00001" });
+  const previous = fs.readFileSync(file, "utf8");
+  const external = { ...JSON.parse(previous.trim().split("\n")[1]), id: "p00003" };
+  fs.appendFileSync(file, JSON.stringify(external) + "\n");
+  const reopened = () => createForums({ ...options, state: structuredClone(state) }).routes;
+  const appended = await reopened()["GET /forum/posts"](reader);
+  assert.deepEqual(
+    appended.posts.map((p) => p.isNew),
+    [false, false, true],
+  );
+  assert.deepEqual(appended.posts[0].readers, ["red-fish"]);
+  fs.writeFileSync(file + ".swap", previous.replace("🎲 one", "🌍 new"));
+  fs.renameSync(file + ".swap", file);
+  for (const list of [posts, reopened()["GET /forum/posts"]]) {
+    const result = await list(reader);
+    assert.equal(result.posts[0].isNew, true);
+    assert.deepEqual(result.posts[0].readers, []);
+  }
+});
+
+test("legacy receipts stay valid through the surviving prefix and metadata stays bounded", async (t) => {
+  const { post, options, state } = fixture(t);
+  await post({});
+  delete state.forumProofs;
+  state.forumCursors["red-fish"] = { general: "p00100" };
+  state.forumReaders["general/p00001"] = ["red-fish"];
+  state.forumReaders["general/p00002"] = ["red-fish"];
+  const { routes } = createForums(options);
+  const payload = { session: "blue-bird", title: "Next", body: "Value" };
+  for (let i = 0; i < 100; i++) await routes["POST /forum/post"](payload);
+  const results = await routes["GET /forum/posts"]({ session: "red-fish", all: true });
+  assert.deepEqual(results.posts[0].readers, ["red-fish"]);
+  assert.deepEqual(results.posts[1].readers, []);
+  assert.equal(results.posts[1].isNew, true);
+  assert(JSON.stringify(state.forumProofs).length < 1000);
+});
+
+test("equivalent Unicode repository names agree and filename case follows the local filesystem", async (t) => {
+  const { post, read, file, listForumChannels } = fixture(t);
+  const first = await post({ cwd: "/src/Café" });
+  const second = await post({ cwd: "/src/Cafe\u0301" });
+  assert.equal(first.channel, second.channel);
+  assert.equal(second.id, "p00002");
+  await post({ body: "lower" });
+  const alias = path.join(path.dirname(file), "GENERAL.jsonl");
+  const same = fs.existsSync(alias);
+  const alternative = await post({ channel: "GENERAL", body: "upper" });
+  assert.equal(alternative.id, same ? "p00002" : "p00001");
+  assert.equal(alternative.channel, same ? "general" : "GENERAL");
+  assert.equal((await read({ channel: "GENERAL", id: "p00001" })).body, same ? "lower" : "upper");
+  assert.equal(listForumChannels().length, same ? 2 : 3);
+});
+
+test("invalid UTF-8 is not rendered as a fabricated message and nearby valid rows still open", async (t) => {
+  const { file, posts, read } = fixture(t);
+  const row = { id: "p00001", channel: "general", ts: 1, title: "Title", author: "alex", body: "bad" };
+  const bytes = Buffer.from(JSON.stringify(row) + "\n");
+  bytes[bytes.indexOf("bad")] = 255;
+  fs.writeFileSync(file, bytes);
+  fs.appendFileSync(file, JSON.stringify({ ...row, id: "p00002", body: "文 🌏" }) + "\n");
+  assert.deepEqual(
+    (await posts({})).posts.map((p) => p.id),
+    ["p00002"],
+  );
+  assert.equal((await read({ id: "p00001" })).code, 404);
+  assert.equal((await read({ id: "p00002" })).body, "文 🌏");
+});
+
+test("a malformed history checkpoint stops recovery before receipts change", async (t) => {
+  const { post, options, state } = fixture(t);
+  await post({});
+  for (const value of [[], "invalid", { general: [null] }, { general: [["p00001", "damaged"]] }]) {
+    const copy = structuredClone({ ...state, forumProofs: value });
+    assert.throws(() => createForums({ ...options, state: copy }), /Invalid forumProofs/);
+    assert.deepEqual(copy.forumCursors, state.forumCursors);
+  }
+});
+
+test("a file disappearing between lookup and append never creates a partial second history", async (t) => {
+  const { post, file, read } = fixture(t);
+  await post({ body: "first" });
+  const backup = file + ".backup";
+  const original = fs.openSync;
+  t.mock.method(fs, "openSync", (target, flags, ...rest) => {
+    if (target === file && flags & fs.constants.O_APPEND) fs.renameSync(file, backup);
+    return original(target, flags, ...rest);
+  });
+  assert.equal((await post({ body: "second" })).code, 503);
+  assert.equal(fs.existsSync(file), false);
+  fs.renameSync(backup, file);
+  assert.equal((await read({ id: "p00001" })).body, "first");
+});

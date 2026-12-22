@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { validId } from "./validate.mjs";
 
@@ -29,6 +30,7 @@ const validSession = (id) => typeof id === "string" && id.length <= 128 && !cont
 const filename = (channel) => channel.replaceAll(":", "__") + ".jsonl";
 const channelOf = (file) => file.slice(0, -6).replaceAll("__", ":");
 const noFollow = fs.constants.O_NOFOLLOW || 0;
+const proofLimit = 8;
 class ForumStorageError extends Error {}
 
 function validChannel(name) {
@@ -44,7 +46,7 @@ function validChannel(name) {
 
 function repoChannel(repo) {
   if (!repo) return "general";
-  const name = path.basename(repo);
+  const name = path.basename(repo).normalize("NFC");
   if (validChannel("repo:" + name)) return "repo:" + name;
   const suffix = createHash("sha256").update(name).digest("hex").slice(0, 12);
   return "repo:" + name.replace(/[^A-Za-z0-9.-]+/g, "-").slice(0, 60) + "-" + suffix;
@@ -89,14 +91,21 @@ class Channel {
   tags = new Map();
   bestScore = null;
   needsNewline = false;
+  history = createHash("sha256");
+  verified = [];
 
-  constructor(name, file, stamp) {
+  constructor(name, file, stamp, proofs) {
     this.name = name;
     this.file = file;
     this.stamp = stamp;
+    this.proofs = new Map(proofs);
   }
 
-  add(row, start, length) {
+  digest() {
+    return this.history.copy().digest("base64url");
+  }
+
+  add(row, start, bytes) {
     const { id, ts, author, title, body, uuid } = row;
     if (
       typeof id !== "string" ||
@@ -119,7 +128,10 @@ class Channel {
     const mentions = Array.isArray(row.mentions) ? row.mentions.filter(validSession) : [];
     const entry = { id, channel: this.name, ts, author, title, tags, score, mentions, bodyChars: body.length };
     this.rows.push(entry);
-    this.offsets.set(id, { start, length });
+    this.offsets.set(id, { start, length: bytes.length });
+    this.history.update(bytes).update("\n");
+    const proof = this.proofs.get(id);
+    if (proof && proof === this.digest()) this.verified.push([id, proof]);
     if (typeof uuid === "string" && uuid && uuid.length <= 256 && !this.uuids.has(uuid)) this.uuids.set(uuid, id);
     group(this.authors, author, entry);
     for (const tag of tags) group(this.tags, tag, entry);
@@ -147,6 +159,21 @@ function verify(fd, index) {
   return Number(stat.size);
 }
 
+function verifyPath(index) {
+  if (fingerprint(fs.lstatSync(index.file, { bigint: true })) !== index.stamp) {
+    throw new ForumStorageError("Forum was replaced");
+  }
+}
+
+function decode(bytes) {
+  if (!isUtf8(bytes)) return null;
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // Byte offsets address UTF-8 JSONL records directly. Only the selected body is read on a warm lookup.
 function scan(index) {
   const fd = fs.openSync(index.file, fs.constants.O_RDONLY | noFollow);
@@ -168,13 +195,9 @@ function scan(index) {
         if (lf === -1 && pos < size) break;
         const end = lf === -1 ? data.length : lf;
         if (!skip && end > start) {
-          let row;
-          try {
-            row = JSON.parse(data.toString("utf8", start, end));
-          } catch {
-            /* torn line */
-          }
-          if (row) index.add(row, offset + start, end - start);
+          const bytes = data.subarray(start, end);
+          const row = decode(bytes);
+          if (row) index.add(row, offset + start, bytes);
         }
         skip = false;
         start = end + 1;
@@ -184,17 +207,15 @@ function scan(index) {
       carry = skip ? Buffer.alloc(0) : Buffer.from(data.subarray(start));
     }
     verify(fd, index);
+    verifyPath(index);
   } finally {
     fs.closeSync(fd);
   }
 }
 
 function append(index, row) {
-  const fd = fs.openSync(
-    index.file,
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | noFollow,
-    0o600,
-  );
+  const create = index.stamp === null ? fs.constants.O_CREAT | fs.constants.O_EXCL : 0;
+  const fd = fs.openSync(index.file, fs.constants.O_WRONLY | create | fs.constants.O_APPEND | noFollow, 0o600);
   try {
     const size = verify(fd, index);
     const prefix = index.needsNewline ? "\n" : "";
@@ -203,8 +224,9 @@ function append(index, row) {
     const stat = fs.fstatSync(fd, { bigint: true });
     if (Number(stat.size) !== size + bytes.length) throw new ForumStorageError("Concurrent forum write");
     index.stamp = fingerprint(stat);
+    verifyPath(index);
     index.needsNewline = false;
-    return index.add(row, size + prefix.length, bytes.length - prefix.length - 1);
+    return index.add(row, size + prefix.length, bytes.subarray(prefix.length, -1));
   } finally {
     fs.closeSync(fd);
   }
@@ -220,8 +242,11 @@ function read(index, id, { start, length }) {
       if (!n) throw new ForumStorageError("Truncated forum");
       pos += n;
     }
-    const row = JSON.parse(data.toString("utf8"));
-    if (row.id !== id || (row.channel && row.channel !== index.name)) throw new ForumStorageError("Forum changed");
+    verify(fd, index);
+    verifyPath(index);
+    const row = decode(data);
+    if (row?.id !== id || (row.channel && row.channel !== index.name))
+      throw new ForumStorageError("Forum changed");
     return row;
   } finally {
     fs.closeSync(fd);
@@ -233,45 +258,106 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
   fs.mkdirSync(folder, { mode: 0o700, recursive: true });
   state.forumCursors ??= {};
   state.forumReaders ??= {};
+  state.forumProofs ??= Object.create(null);
+  if (typeof state.forumProofs !== "object" || Array.isArray(state.forumProofs))
+    throw new Error("Invalid forumProofs in state.json");
+  for (const proofs of Object.values(state.forumProofs)) {
+    if (
+      !Array.isArray(proofs) ||
+      !proofs.length ||
+      proofs.length > proofLimit ||
+      proofs.some(
+        (pair, i) =>
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          typeof pair[0] !== "string" ||
+          !postId.test(pair[0]) ||
+          (i && pair[0] <= proofs[i - 1][0]) ||
+          typeof pair[1] !== "string" ||
+          !/^[a-zA-Z0-9_-]{43}$/.test(pair[1]),
+      )
+    )
+      throw new Error("Invalid forumProofs in state.json");
+  }
+  const legacy = new Set();
+  for (const cursors of Object.values(state.forumCursors)) {
+    for (const name of Object.keys(cursors)) if (!state.forumProofs[name]) legacy.add(name);
+  }
+  for (const key of Object.keys(state.forumReaders)) {
+    const name = key.slice(0, -7);
+    if (!state.forumProofs[name]) legacy.add(name);
+  }
   const cache = new Map();
   let cachedRows = 0;
 
-  // A truncated file can reuse IDs. Forget receipts for records that no longer exist.
-  function truncate(channel, latest) {
+  // Eight hashes of entire prefixes protect receipts without copying every row into the snapshot.
+  function checkpoint(index) {
+    const id = index.rows.at(-1)?.id;
+    if (!id) delete state.forumProofs[index.name];
+    else {
+      if (index.verified.at(-1)?.[0] !== id) index.verified.push([id, index.digest()]);
+      if (index.verified.length > proofLimit) index.verified.shift();
+      state.forumProofs[index.name] = index.verified;
+    }
+  }
+
+  function reconcile(index, proofs) {
+    const channel = index.name;
+    const latest = index.rows.at(-1)?.id || "";
+    const verified = index.verified.at(-1)?.[0] || "";
+    const prior = proofs?.at(-1)?.[0];
+    const migrating = legacy.delete(channel);
+    if (!migrating && (!prior || prior === verified)) return;
+    const through = migrating ? latest : verified;
     for (const cursors of Object.values(state.forumCursors)) {
-      if (cursors[channel] > latest) cursors[channel] = latest;
+      if (cursors[channel] > through) cursors[channel] = through;
     }
     for (const key of Object.keys(state.forumReaders)) {
-      if (key.startsWith(channel + "/") && key.slice(-6) > latest) delete state.forumReaders[key];
+      if (!key.startsWith(channel + "/")) continue;
+      const id = key.slice(-6);
+      if (id > through || !index.offsets.has(id)) delete state.forumReaders[key];
     }
+    checkpoint(index);
     save();
+  }
+
+  function evict() {
+    while (cache.size > 128 || cachedRows > 100_000) {
+      const [key, oldest] = cache.entries().next().value;
+      cachedRows -= oldest.rows.length;
+      cache.delete(key);
+    }
   }
 
   function open(channel) {
     const root = fs.lstatSync(folder, { throwIfNoEntry: false });
     if (!root) fs.mkdirSync(folder, { mode: 0o700 });
     else if (!root.isDirectory()) throw new ForumStorageError("Unsafe forum directory");
-    const file = path.join(folder, filename(channel));
+    let file = path.join(folder, filename(channel));
     const stamp = fingerprint(fs.lstatSync(file, { bigint: true, throwIfNoEntry: false }));
     let index = cache.get(channel);
+    if (stamp && index?.stamp !== stamp) {
+      const actual = path.basename(fs.realpathSync.native(file));
+      const name = channelOf(actual);
+      if (!validChannel(name) || filename(name) !== actual || name.toLowerCase() !== channel.toLowerCase())
+        throw new ForumStorageError("Invalid forum filename");
+      channel = name;
+      file = path.join(folder, actual);
+      index = cache.get(channel);
+    }
     if (index) {
       cache.delete(channel);
       cachedRows -= index.rows.length;
     }
     if (!index || index.stamp !== stamp) {
-      const previous = index?.rows.at(-1)?.id;
-      index = new Channel(channel, file, stamp);
+      const proofs = state.forumProofs[channel];
+      index = new Channel(channel, file, stamp, proofs);
       if (stamp !== null) scan(index);
-      const latest = index.rows.at(-1)?.id || "";
-      if (previous && previous > latest) truncate(channel, latest);
+      reconcile(index, proofs);
     }
     cache.set(channel, index);
     cachedRows += index.rows.length;
-    while (cache.size > 128 || cachedRows > 100_000) {
-      const [key, oldest] = cache.entries().next().value;
-      cachedRows -= oldest.rows.length;
-      cache.delete(key);
-    }
+    evict();
     return index;
   }
 
@@ -376,6 +462,8 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
     };
     const entry = append(index, row);
     cachedRows++;
+    evict();
+    checkpoint(index);
     if (!index.unread(author, cursorOf(author, channel))) advance(author, channel, id);
     save();
     const post = { ...entry, readers: [] };
@@ -403,7 +491,10 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
 
     // A single cursor cannot represent holes left by a tag or a partial page.
     if (!tag && start <= after(rows, cursor) && !["0", "false"].includes(String(q.mark))) {
-      if (advance(session, channel, rows.at(-1)?.id)) save();
+      if (advance(session, channel, rows.at(-1)?.id)) {
+        checkpoint(index);
+        save();
+      }
     }
     return { channel, total: index.rows.length, shown: posts.length, cursor, posts };
   }
@@ -419,6 +510,7 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
     if (session && session !== row.author && !readers.includes(session)) {
       readers.push(session);
       state.forumReaders[`${channel}/${id}`] = readers;
+      checkpoint(index);
       save();
     }
     const { ts, author, title, body, tags, score, mentions, ref, uuid } = row;
