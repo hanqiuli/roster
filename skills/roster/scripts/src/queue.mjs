@@ -2,7 +2,9 @@ import { clashes } from "./claims.mjs";
 
 // Places in line for claims that could not be granted at once. A place holds all of
 // its keys or none, and the array order is the order in which places are served.
-export function createQueue({ waits, holders, shares }) {
+// A job that waits holds nothing, and keeps the session that started it (its party) waiting.
+// A job that runs ends by itself, so its claims never count as its party standing still.
+export function createQueue({ waits, holders, shares, together = (a, b) => a === b, party = (id) => id }) {
   const overlap = (a, b) =>
     a.keys.find((x) => b.keys.some((y) => clashes(x, a.mode, y, b.mode) && !shares(a.who, b.who, x, y)));
 
@@ -10,23 +12,24 @@ export function createQueue({ waits, holders, shares }) {
   function ahead(ask, end) {
     const found = [];
     for (const wait of waits.slice(0, end)) {
-      const want = wait.who !== ask.who && overlap(ask, wait);
+      const want = !together(wait.who, ask.who) && overlap(ask, wait);
       if (want) found.push({ want, wait });
     }
     return found;
   }
 
   const names = (ask, end) =>
-    new Set([...holders(ask).map(({ claim }) => claim.holder), ...ahead(ask, end).map(({ wait }) => wait.who)]);
+    new Set([...holders(ask).map(({ claim }) => claim.holder), ...ahead(ask, end).map(({ wait }) => party(wait.who))]);
 
   // Maps each session that waits for this one, directly or through others, to the next one on that path.
-  function dependents(who) {
+  function dependents(id) {
+    const who = party(id);
     const links = waits.map((wait, i) => names(wait, i));
     const next = new Map([[who, null]]);
     // A Map also visits the entries added during the loop.
     for (const name of next.keys())
       waits.forEach((wait, i) => {
-        if (!next.has(wait.who) && links[i].has(name)) next.set(wait.who, name);
+        if (!next.has(party(wait.who)) && links[i].has(name)) next.set(party(wait.who), name);
       });
     return next;
   }
@@ -38,7 +41,7 @@ export function createQueue({ waits, holders, shares }) {
     let first = ahead(ask, end);
     if (first.length) {
       const later = dependents(ask.who);
-      first = first.filter(({ wait }) => !later.has(wait.who));
+      first = first.filter(({ wait }) => party(wait.who) === party(ask.who) || !later.has(party(wait.who)));
     }
     return [...held, ...first];
   }
@@ -48,14 +51,14 @@ export function createQueue({ waits, holders, shares }) {
     const next = dependents(ask.who);
     const start = holders(ask).find(({ claim }) => next.has(claim.holder));
     if (!start) return null;
-    const path = [ask.who];
+    const path = [party(ask.who)];
     for (let name = start.claim.holder; name; name = next.get(name)) path.push(name);
     return path;
   }
 
   function join(ask) {
     const next = dependents(ask.who);
-    const later = (wait) => wait.who !== ask.who && next.has(wait.who);
+    const later = (wait) => party(wait.who) !== party(ask.who) && next.has(party(wait.who));
     waits.splice(0, waits.length, ...waits.filter((wait) => !later(wait)), ask, ...waits.filter(later));
   }
 

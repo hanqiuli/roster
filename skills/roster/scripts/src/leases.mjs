@@ -21,7 +21,7 @@ function describe(blockers) {
     const { note, since } = claim ?? wait;
     const about = [inert(note).replace(/\s+/g, " ").slice(0, 120), age(since)].filter(Boolean).join(", ");
     const through = !claim || claim.key === want.key ? "" : " through " + claim.display;
-    const who = claim ? " is claimed by " + claim.holder + inert(through) : " goes first to " + wait.who + ", who waits in line";
+    const who = claim ? " is claimed by " + claim.holder + (claim.owner ? ", a job of " + claim.owner : "") + inert(through) : " goes first to " + wait.who + ", who waits in line";
     return inert(want.display) + who + " (" + about + ")";
   });
   if (blockers.length > 3) lines.push(blockers.length - 3 + " more claims overlap");
@@ -51,7 +51,10 @@ export function createLeases({
     if (claim.parsed?.scheme === "host") claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
   const index = new ClaimIndex(state.claims);
 
-  const queue = createQueue({ waits, holders, shares });
+  const ownerOf = (id) => state.sessions?.[id]?.owner;
+  // A session and a job it started never block each other. Two of its jobs do.
+  const together = (a, b) => a === b || ownerOf(a) === b || ownerOf(b) === a;
+  const queue = createQueue({ waits, holders, shares, together, party: (id) => ownerOf(id) ?? id });
   const polls = new Map();
   const grants = new WeakMap();
 
@@ -143,12 +146,13 @@ export function createLeases({
     const hits = [];
     const now = Date.now();
     for (const [slot, c] of index.related(want)) {
-      if (prune(slot, c, now) || c.holder === who) continue;
+      if (prune(slot, c, now) || together(who, c.holder)) continue;
       if (!clashes(want, mode, c.parsed, c.mode) || shares(who, c.holder, want, c.parsed)) continue;
       hits.push({
         key: c.parsed.key,
         display: c.parsed.display,
         holder: c.holder,
+        ...(ownerOf(c.holder) && { owner: ownerOf(c.holder) }),
         note: c.note,
         mode: c.mode,
         since: c.since,
@@ -225,6 +229,7 @@ export function createLeases({
       granted: false,
       code: 202,
       place: number,
+      reason: advice,
       ...(place.keys.length > 1 ? { keys: place.keys.map((k) => k.display) } : { key, display }),
       conflicts: held,
       ...(waiting && { waiting }),
@@ -349,6 +354,8 @@ export function createLeases({
         commit(true);
         return { ok: true, place: "given up" };
       }
+      const job = [...index.related(want)].find(([, c]) => ownerOf(c.holder) === who && c.parsed.key === want.key);
+      if (job && !autoOnly) return release(job[1].holder, want, false, note, epoch);
       return { ok: false, error: "No matching claim held by " + who, code: 404 };
     }
     const slots = epoch == null ? mine : mine.filter((key) => state.claims[key].epoch === epoch);
@@ -444,6 +451,10 @@ export function createLeases({
           return refuse({ who: session, keys: [key] }, hits.map((claim) => ({ want: key, claim })));
       }
       const { warn } = touch(session, [...edits, ...remote]);
+      for (const key of check.map(normKey).filter(Boolean))
+        for (const [, c] of index.related(key))
+          if (ownerOf(c.holder) === session && c.mode === "x")
+            warn.push(inert(key.display) + " is in use by " + c.holder + ", a job you started");
       for (const key of during) holdForCall(session, key, call || "call", note);
       warn.push(...keep(session, lasting, note));
       for (const tree of trees.map(normKey).filter(Boolean)) warn.push(...rewrites(session, tree));

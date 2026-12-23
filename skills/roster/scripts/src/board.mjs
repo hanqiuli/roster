@@ -17,7 +17,7 @@ export function formatBoard(data, claimsOf) {
   for (const s of data.sessions) {
     const held = claimsOf(s.id);
     L.push(
-      `- **${s.id}** [${s.harness}] ${s.status}${s.busy === false ? " (idle-ready)" : ""}${s.team ? ` team:\`${s.team}\`` : ""} · ${s.repo ? `repo \`${path.basename(s.repo)}\`` : `cwd \`${s.cwd}\``} · pid ${s.pid || "?"} · beat ${age(s.lastBeat)}\n  - task: ${s.task || "none"}\n  - focus: ${s.focus || "none"}${held.length ? `\n  - holds: ${held.join(", ")}` : ""}`,
+      `- **${s.id}** [${s.harness}] ${s.status}${s.busy === false ? " (idle-ready)" : ""}${s.team ? ` team:\`${s.team}\`` : ""} · ${s.repo ? `repo \`${path.basename(s.repo)}\`` : `cwd \`${s.cwd}\``} · pid ${s.pid || "?"} · beat ${age(s.lastBeat)}\n  - task: ${s.task || "none"}${s.owner ? ` (started by ${s.owner})` : ""}\n  - focus: ${s.focus || "none"}${held.length ? `\n  - holds: ${held.join(", ")}` : ""}`,
     );
   }
   if (!data.sessions.length) L.push("- none");
@@ -29,7 +29,7 @@ export function formatBoard(data, claimsOf) {
   L.push("", `## Claims (${data.claims.length})`);
   for (const c of data.claims)
     L.push(
-      `- \`${c.display || c.key}\` [${c.mode || "x"}] to **${c.holder}** since ${age(c.since)} · epoch ${c.epoch}${c.note ? ` · ${c.note}` : ""}`,
+      `- \`${c.display || c.key}\` [${c.mode || "x"}] to **${c.holder}**${c.owner ? `, a job of **${c.owner}**,` : ""} since ${age(c.since)} · epoch ${c.epoch}${c.note ? ` · ${c.note}` : ""}`,
     );
   if (!data.claims.length) L.push("- none");
   if (data.waits.length) {

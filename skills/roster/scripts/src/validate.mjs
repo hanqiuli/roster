@@ -27,7 +27,7 @@ export function validate(input, method) {
     if (input.manual && input.pid != null) return "Choose a process ID or a manual session";
     if (input.from && input.session && input.from !== input.session) return "Session does not match sender";
   }
-  for (const field of ["session", "from", "author"]) {
+  for (const field of ["session", "from", "author", "owner"]) {
     if (field in input && !validId(input[field])) return "Invalid " + field;
   }
   if ("to" in input && input.to !== "*" && !validId(input.to)) return "Invalid recipient";

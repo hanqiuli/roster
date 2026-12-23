@@ -479,7 +479,14 @@ export function panelBoard() {
       status,
       lastBeat,
     })),
-    claims: rows.claims.map(({ display, holder, mode, since, auto }) => ({ display, holder, mode, since, auto })),
+    claims: rows.claims.map(({ display, holder, owner, mode, since, auto }) => ({
+      display,
+      holder,
+      owner,
+      mode,
+      since,
+      auto,
+    })),
     waits: rows.waits.map(({ who, keys, mode, since, place, behind }) => ({ who, keys, mode, since, place, behind })),
     dispatches: rows.dispatches.map(({ id, status, from, to, title, ts }) => ({
       id,
@@ -513,7 +520,11 @@ function board(format) {
       .filter((s) => s.status === "gone" || s.status === "left")
       .slice(-5),
     passive: Object.values(state.passive),
-    claims: Object.values(state.claims).map(({ parsed, ...claim }) => ({ ...claim, key: parsed.key })),
+    claims: Object.values(state.claims).map(({ parsed, ...claim }) => ({
+      ...claim,
+      key: parsed.key,
+      ...(state.sessions[claim.holder]?.owner && { owner: state.sessions[claim.holder].owner }),
+    })),
     waits: line(),
     shares: Object.values(state.shares).map(({ parsed, ...sh }) => sh),
     touches: Object.values(state.touches)
@@ -578,6 +589,7 @@ export const routes = {
         joined: Date.now(),
         lastBeat: Date.now(),
         sfile: b.sfile || "",
+        ...(isLive(b.owner) && { owner: state.sessions[b.owner].owner ?? b.owner }),
         tmux,
         busy: b.busy !== undefined ? !!b.busy : false,
         lastWake: 0,
@@ -685,6 +697,7 @@ export const routes = {
     if (b.pid) {
       s.pid = Number(b.pid);
       s.pstart = pstartOf(s.pid);
+      commit(true);
     }
     if (b.prompt) endCalls(s.id);
     const tmux = normTmux(b.tmux);
@@ -1014,7 +1027,7 @@ export const routes = {
     if (s && isLive(s.id)) {
       s.status = "left";
       s.ended = Date.now();
-      releaseAllOf(s.id, "leaving");
+      releaseAllOf(s.id, s.harness === "job" && b.note ? `released by ${s.id}, ${inert(b.note)}` : "leaving");
       if (!s.team) {
         emit({
           from: "roster",

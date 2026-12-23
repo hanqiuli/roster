@@ -154,6 +154,48 @@ roster release --session tests --key port:3000
   Release it if you no longer need it.
 - An expired claim is noticed at the next sweep, up to 15 seconds later.
 
+### A claim that follows a job
+
+`roster run` holds claims for exactly as long as a command runs.
+
+```sh
+roster run --key gpu:localhost:0 --note "train v2" -- python train.py --lr 3e-4
+nohup roster run --key port:3000 --wait -- npm run dev > dev.log 2>&1 &
+```
+
+- Output, input, signals and the exit code are those of the command. The
+  claim ends with it and records how, such as `exit 0 after 3h 12m`.
+- The job is a session of its own, named after the command. The board and every refusal show the
+  job and the session that started it.
+- The claim does not depend on the agent or on `roster run` itself. If either is
+  killed, the claim stays until the command has ended. Without
+  `roster run` the daemon notices the end at its next sweep, up to 15
+  seconds later, and the exit code is unknown.
+- If a peer holds a key, the command does not start and the exit code is 75.
+  `--wait` stands in line without a limit, `--wait 60` for a minute. A job
+  that gives up or is stopped loses its place.
+- The session that started a job is not refused by the job's claims. It
+  gets a warning, and can end them early with `roster release`. Two jobs of
+  one session do refuse each other.
+- The claim covers the command you name. If that command starts something in the
+  background and exits, the claim ends too.
+- The job's title on the board is the first words of the command, up to an
+  option or an assignment. `--note` replaces it in refusals. Keep secrets out of both.
+- On Windows the command must be a real executable, such as `node.exe`.
+  Signals are not passed on there.
+
+A job on another machine ends for `roster run` when `ssh` ends. If the job
+outlives its connection, hold the claim with a local command that waits for the
+remote process.
+
+```sh
+nohup roster run --key gpu:box:0 --note "train v2, pid 4321 on box" -- \
+  sh -c "until ssh box '! kill -0 4321 2>/dev/null'; do sleep 30; done" > /dev/null 2>&1 &
+```
+
+A failed connection counts as still running, so the claim is never dropped by
+a network error.
+
 When a user explicitly requests that two agents edit the **same** files,
 `share` records that instruction and allows both members to hold claims
 inside the selected path. Both must re-read before writing. `unshare` drops

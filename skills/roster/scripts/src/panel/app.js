@@ -112,7 +112,7 @@ function row(item, counts) {
     el.classList.add("resource");
     el.append(
       pair(node("code", item.display), item.auto ? "Automatic" : "Explicit"),
-      identity(item.holder),
+      identity(item.holder, item.owner && "Job of " + item.owner),
       pair(item.mode === "s" ? "Shared" : "Exclusive", ago(item.since)),
     );
   } else if (view === "dispatches") {

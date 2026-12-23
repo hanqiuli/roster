@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { createClient, RosterError } from "./src/client.mjs";
 
 const usage = [
@@ -19,6 +18,8 @@ const usage = [
   "                                    Claim all keys or none. --wait stands in line, 100 seconds by default",
   "  release --key KEY [--key KEY ...] [--epoch N]",
   "                                    Release claims, or give up a place in line",
+  "  run --key KEY [--key KEY ...] [--mode x|s] [--wait [SECONDS]] [--note TEXT] -- COMMAND [ARGS]",
+  "                                    Hold claims for as long as a command runs",
   "  touch --key KEY [--key KEY ...]   Record use and check for warnings",
   "  share --key file:/path --with ID[,ID] --user QUOTE",
   "  unshare --key file:/path          End co-ownership",
@@ -73,6 +74,7 @@ const allowed = {
   events: "after wait topic",
   claim: "key note mode quiet ttl wait",
   release: "key note epoch",
+  run: "key note mode wait cwd",
   touch: "key",
   share: "key with user",
   unshare: "key",
@@ -98,7 +100,8 @@ function validateArgs(f, args, tokens) {
   const action = command === "forum" ? "forum " + (sub || "list") : command;
   const limit =
     action === "forum read" ? 3 : ["daemon", "hook", "accept", "done", "forum"].includes(command) ? 2 : 1;
-  if (args.length > limit && !(command === "rules" && sub === "check")) throw new TypeError("Unexpected argument for " + action);
+  const words = command === "run" || (command === "rules" && sub === "check");
+  if (args.length > limit && !words) throw new TypeError("Unexpected argument for " + action);
   const flags = new Set(("dir json session " + (allowed[action] || "")).split(" "));
   for (const { kind, name } of tokens) {
     if (kind !== "option") continue;
@@ -120,27 +123,14 @@ function validateArgs(f, args, tokens) {
   }
 }
 
-// In claim --wait the number is optional. The default ends before common tool time limits.
+// The number after --wait is optional. A claim ends before common tool time limits, and
+// a job waits as long as it takes.
 function withDefaultWait(args) {
+  const seconds = { claim: 100, run: 1e9 }[args[0]];
+  const end = args.indexOf("--");
   const at = args.indexOf("--wait");
-  if (args[0] !== "claim" || at < 0 || /^\d/.test(args[at + 1] ?? "")) return args;
-  return args.with(at, "--wait=100");
-}
-
-// Asks again until the claim is granted or the time is up. The daemon keeps the place
-// between requests, also while it restarts.
-async function claimInLine(client, ask, seconds) {
-  const end = Date.now() + seconds * 1000;
-  for (;;) {
-    const left = Math.max(0, (end - Date.now()) / 1000);
-    try {
-      const result = await client.post("/claim", { ...ask, wait: Math.min(50, left) });
-      if (result.granted || left <= 50) return result;
-    } catch (error) {
-      if (left < 1 || (error.status && error.status !== 503)) throw error;
-      await delay(500);
-    }
-  }
+  if (!seconds || at < 0 || (end >= 0 && at > end) || /^\d/.test(args[at + 1] ?? "")) return args;
+  return args.with(at, "--wait=" + seconds);
 }
 
 function print(value) {
@@ -188,7 +178,8 @@ async function daemon(action, dir) {
 }
 
 async function inferSession(client) {
-  const { sessions } = await client.get("/peers");
+  // A job is a session too. Whoever asks from inside one is the session that started it.
+  const sessions = (await client.get("/peers")).sessions.filter((s) => s.harness !== "job");
   const hsid = process.env.ANTIGRAVITY_CONVERSATION_ID;
   const specific = hsid && sessions.find((s) => s.harness === "agy" && s.hsid === hsid);
   if (specific) return specific.id;
@@ -368,6 +359,23 @@ async function main() {
       ]);
       return lines.join("\n") || "No rules here. Add .roster.json at the repository root or rules.json in " + client.dir;
     }
+    case "run": {
+      const end = tokens.find((token) => token.kind === "option-terminator");
+      const first = tokens.filter((token) => token.kind === "positional")[1];
+      if (!first || !end || first.index < end.index) throw new TypeError("Use roster run --key KEY -- COMMAND");
+      if (f.mode !== undefined && !["x", "s"].includes(f.mode)) throw new TypeError("Choose --mode x or s");
+      const { runJob } = await import("./src/run.mjs");
+      process.exitCode = await runJob(client, {
+        words: positionals.slice(1),
+        owner: f.session || process.env.ROSTER_SESSION || (await inferSession(client)),
+        keys: need("key", f.key),
+        mode: f.mode,
+        note: f.note,
+        wait: number("wait", f.wait),
+        cwd,
+      });
+      return;
+    }
     case "board":
       return get("/board", { format: f.json ? "json" : "md" });
     case "peers":
@@ -469,6 +477,7 @@ async function main() {
         ttlMs: f.ttl === undefined ? undefined : number("ttl", f.ttl, Number.MIN_VALUE) * 60000,
       };
       if (f.wait === undefined) return post("/claim", ask);
+      const { claimInLine } = await import("./src/run.mjs");
       const result = await claimInLine(client, ask, number("wait", f.wait));
       if (!result.granted) process.exitCode = 75;
       return result;

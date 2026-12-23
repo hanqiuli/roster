@@ -129,6 +129,13 @@ within one session, or give independent workers their own sessions.
 The [adapter guide](adapters.md) describes which tool arguments can be
 inferred. Supply arrays directly when your host knows the paths.
 
+## Jobs
+
+`roster run` registers its command with `/hello` as harness `job`, with the
+command's `pid` and the starting session as `owner`. Claims of an owner and its
+job do not conflict. `/board` shows the `owner` on sessions and claims. A
+`note` sent with `/leave` becomes the reason of the released claims.
+
 ## Waiting for a claim
 
 `POST /claim` takes one `key`, or several as `keys` that are granted

@@ -21,6 +21,7 @@ export interface Session {
   task: string;
   focus: string;
   busy: boolean;
+  owner?: string;
   joined: number;
   lastBeat: number;
 }
@@ -29,6 +30,7 @@ export interface Claim {
   key: string;
   display: string;
   holder: string;
+  owner?: string;
   epoch: number;
   mode: "x" | "s";
   auto: boolean;
@@ -138,6 +140,7 @@ type Mode = { mode?: "quiet" | "turn" | "start"; terse?: boolean; after?: number
 type Hello = Mode &
   Partial<Actor> & {
     harness?: string;
+    owner?: string;
     manual?: boolean;
     pid?: number;
     hint?: string;
@@ -150,7 +153,7 @@ type Hello = Mode &
     tmux?: { socket: string; pane: string };
   };
 type Grant = { granted: true; key: string; display: string; epoch: number; renewed: boolean };
-type InLine = Omit<RosterErrorData, "granted"> & { granted: false; place: number; advice: string; wait: string };
+type InLine = Omit<RosterErrorData, "granted"> & { granted: false; place: number; reason: string; advice: string; wait: string };
 type Ask = { note?: string; mode?: Claim["mode"]; ttlMs?: number; quiet?: boolean };
 type Mail = { messages: RosterEvent[]; dispatches: Dispatch[]; seq: number; text: string };
 type Message = {
