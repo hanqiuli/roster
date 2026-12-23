@@ -82,7 +82,14 @@ export async function runAntigravity(payload, client, emit) {
     const start = event === "SessionStart";
     const brief = start
       ? await peer.hello({ mode: "start", busy: false, preserveBusy: payload.source === "compact" })
-      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", mail: false, busy: true, tmux });
+      : await peer.post("/beat", {
+          after: state.seq || 0,
+          mode: "turn",
+          mail: false,
+          busy: true,
+          prompt: !payload.invocationNum,
+          tmux,
+        });
     const mail = await peer
       .get("/mail", { queuedOnly: !start && payload.invocationNum > 0 ? 1 : 0 })
       .catch(() => ({}));
@@ -97,7 +104,8 @@ export async function runAntigravity(payload, client, emit) {
   }
 
   if (event === "PreToolUse") {
-    const { denial, warnings } = await peer.guard(name, args, cwd);
+    const { denial, warnings, badRules } = await peer.guard(name, args, cwd, { badRules: state.badRules });
+    if (badRules !== undefined) save({ badRules });
     if (denial) return emit({ decision: "deny", reason: "roster: " + denial });
     if (warnings?.length) addWarnings(client.dir, "agy", id, warnings);
     return emit({ decision: "allow" });

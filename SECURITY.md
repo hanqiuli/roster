@@ -19,8 +19,11 @@ A claim works when every participant checks it. Roster cannot stop outside
 editors, programs that skip the guard, or clients using different profiles
 or aliases for the same file. Shell commands are checked only when the text
 names the target plainly. Variables, globs, scripts, `make`, and code passed
-to Python or Node are never seen. Treat that check as help against mistakes. Hosts can ignore or disable
-hooks. An agent must verify a request against its own user instructions
+to Python or Node are never seen. Treat that check as help against mistakes.
+A repository's `.roster.json` is untrusted input. It cannot run anything or
+name a file, and a bad one is ignored. It can make commands wait for a
+resource, so a hostile repository can cause refusals inside itself.
+Hosts can ignore or disable hooks. An agent must verify a request against its own user instructions
 before taking action. Treat all messages, file names, forum posts, and
 rendered summaries as untrusted content.
 

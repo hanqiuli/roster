@@ -137,6 +137,49 @@ roster share --session writer --key "file:$PWD/src" --with tests --user "Both ag
 roster unshare --session writer --key "file:$PWD/src"
 ```
 
+## Rules for commands
+
+A rule names a command and the resource it needs. Agents with
+[hooks](adapters.md) then hold that resource while the command runs, and
+are refused while a peer holds it. Nobody has to remember a claim. Put
+rules for a project in `.roster.json` at the repository root, and your own
+in `rules.json` in the profile directory.
+
+```json
+{
+  "rules": [
+    { "run": "npm run e2e", "needs": "port:3000" },
+    { "run": "prisma migrate *", "needs": "db:local" },
+    { "run": "xcodebuild *", "needs": "build:xcode" },
+    { "run": "ssh gpu-box *", "needs": "pod:gpu-box" }
+  ]
+}
+```
+
+- `run` is compared word by word with each simple command in the text, after
+  `cd`, `env`, `sudo`, `timeout`, `npx` and similar. A `*` stands for one word, or
+  at the end for any number of words. `npm run e2e -- --headed` needs its own
+  rule or a final `*`. Commands sent over `ssh` to another machine match
+  only a rule about `ssh` itself.
+- `needs` is any resource key without spaces, except a file. Edits to files
+  are already checked.
+- The hold ends when the host reports the end of the command. If that report
+  never comes, it ends at the session's next prompt, stop or exit. A claim
+  made with `roster claim` is left alone.
+- A command sent to the background keeps its claim. The agent is told the
+  command that releases it.
+- A project's file is treated as untrusted. It can only make commands
+  need a resource. It holds up to 100 rules in 64 KiB. A file with a mistake
+  is ignored as a whole and reported to each session once.
+
+```sh
+roster rules
+roster rules check -- npm run e2e
+```
+
+The first command lists the rules in force in the current directory and their files.
+The second says what would happen to a command and why. It claims nothing.
+
 ## Dispatch and mail
 
 Send a short note with `post` or ask for a tracked result with `dispatch`.
@@ -215,7 +258,7 @@ with mode `0700`. Avoid network mounts and synced directories.
 | `ROSTER_SESSION` | Default session for existing-session CLI commands |
 | `ROSTER_TEAM` | Team label and default CLI forum |
 | `ROSTER_DISABLE=1` | Skip adapter participation |
-| `ROSTER_STRICT=1` | Deny recognized edits and shell writes if a guard check is unavailable |
+| `ROSTER_STRICT=1` | Deny recognized edits, shell writes and commands with a rule if a guard check is unavailable |
 | `ROSTER_CONTEXT_FILE` | Optional local text injected by Claude Code and Codex hooks |
 
 Restart the daemon after changing the following settings. All times in this

@@ -5,7 +5,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { participant } from "../integrations/session.mjs";
 import { createClient } from "./client.mjs";
 import { privateDir } from "./config.mjs";
-import { isWriteTool } from "./resources.mjs";
+import { isWriteTool, shellCall } from "./resources.mjs";
 
 function hookPath(dir, harness, sid) {
   const name = createHash("sha256")
@@ -119,7 +119,8 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   // Hosts report a subagent under its parent's session ID. Check its tools for the
   // parent, and leave mail, briefs and turn state to the main thread.
   const child = !!(p.agent_id && p.session_id && p.agent_id !== p.session_id);
-  if (!event || (child && event !== "PreToolUse") || p.is_subagent || p.parent_session_id) return;
+  const after = event === "PostToolUse" || event === "PostToolUseFailure";
+  if (!event || (child && event !== "PreToolUse" && !after) || p.is_subagent || p.parent_session_id) return;
   if (!sid) {
     if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(p.tool_name, p.tool_input)) {
       await emit({
@@ -173,7 +174,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   if (start || event === "UserPromptSubmit") {
     const brief = start
       ? await peer.hello({ mode: "start", busy: false, preserveBusy: p.source === "compact" })
-      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", busy: true, tmux, mail: false });
+      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", busy: true, prompt: true, tmux, mail: false });
     save({ seq: brief.seq });
     if (brief.text) context.push(brief.text);
     const extra = extraContext();
@@ -183,14 +184,21 @@ export async function runHook(harness, p, client = createClient(), emit = print)
       save({ contextId });
     }
   } else if (event === "PreToolUse") {
-    const { denial, warnings } = await peer.guard(p.tool_name, p.tool_input, cwd);
+    const { denial, warnings, badRules } = await peer.guard(p.tool_name, p.tool_input, cwd, {
+      call: p.tool_use_id,
+      badRules: state.badRules,
+    });
+    if (badRules !== undefined) save({ badRules });
     if (denial) {
       result.permissionDecision = "deny";
       result.permissionDecisionReason = "roster: " + denial;
       return emit({ hookSpecificOutput: result });
     }
     if (warnings?.length) context.push(...warnings);
-  } else if (event !== "PostToolUse") return;
+  } else if (after) {
+    if (shellCall(p.tool_name)) context.push(...(await peer.endCall(p.tool_use_id, !!p.tool_response?.backgroundTaskId)));
+    if (child) return;
+  } else return;
 
   // A failed mail check must never block a tool.
   const mail = child ? null : await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);

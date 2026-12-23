@@ -18,6 +18,8 @@ export function validate(input, method) {
       "terse",
       "mail",
       "checkMail",
+      "prompt",
+      "keep",
     ]) {
       if (key in input && typeof input[key] !== "boolean") return "Invalid boolean " + key;
     }
@@ -53,13 +55,14 @@ export function validate(input, method) {
     "with",
     "tag",
     "uuid",
+    "call",
   ]) {
     const value = input[field];
     if (value != null && (typeof value !== "string" || value.length > (field === "body" ? 64000 : 8192))) {
       return "Invalid " + field;
     }
   }
-  for (const field of ["files", "keys", "check", "trees", "dispatchIds", "tags"]) {
+  for (const field of ["files", "keys", "check", "trees", "hold", "background", "dispatchIds", "tags"]) {
     const list = input[field];
     if (
       list !== undefined &&

@@ -33,6 +33,7 @@ const {
   hasClaim,
   claimsOf,
   releaseAllOf: releaseClaims,
+  endCalls,
   prune,
 } = createLeases({ state, save, isLive, emit, markClaim });
 const { WAKE_HARNESSES, scheduleWake, wakeSweep, normTmux } = createWake({
@@ -673,6 +674,7 @@ export const routes = {
       s.pid = Number(b.pid);
       s.pstart = pstartOf(s.pid);
     }
+    if (b.prompt) endCalls(s.id);
     const tmux = normTmux(b.tmux);
     if (tmux) s.tmux = tmux;
     if (b.busy !== undefined) {
@@ -698,6 +700,7 @@ export const routes = {
     const id = String(b.session || "");
     const s = state.sessions[id];
     if (!s || s.status === "left") return { error: "Unknown session. Run hello first.", code: 404 };
+    endCalls(id);
     const tmux = normTmux(b.tmux);
     if (tmux) s.tmux = tmux;
     const dispatches = queuedDispatches(id).slice(0, 6);

@@ -28,6 +28,7 @@ const usage = [
   "  dispatches [--status STATE] [--all] [--id ID] | accept ID | done ID [--failed | --status failed] [--note TEXT]",
   "  forum channels | list [--tag TAG] | read ID | post --title TEXT --body TEXT",
   "  panel [--no-open]                 Open the local read-only board",
+  "  rules [check -- COMMAND]          List the rules in force here, or explain a command",
   "  config --harness claude|codex     Print a hook configuration without editing files",
   "  hook --harness NAME               Read an agent event from stdin",
   "  scan | sweep | leave              Discover sessions, check liveness, or exit",
@@ -63,6 +64,7 @@ const allowed = {
   beat: "task focus mode after no-mail",
   brief: "mode after no-mail terse",
   config: "harness",
+  rules: "cwd",
   hook: "harness",
   panel: "no-open",
   events: "after wait topic",
@@ -93,7 +95,7 @@ function validateArgs(f, args, tokens) {
   const action = command === "forum" ? "forum " + (sub || "list") : command;
   const limit =
     action === "forum read" ? 3 : ["daemon", "hook", "accept", "done", "forum"].includes(command) ? 2 : 1;
-  if (args.length > limit) throw new TypeError("Unexpected argument for " + action);
+  if (args.length > limit && !(command === "rules" && sub === "check")) throw new TypeError("Unexpected argument for " + action);
   const flags = new Set(("dir json session " + (allowed[action] || "")).split(" "));
   for (const { kind, name } of tokens) {
     if (kind !== "option") continue;
@@ -173,6 +175,37 @@ async function inferSession(client) {
   }
 }
 
+// Answers from the board, so it changes nothing and needs no session.
+async function explain(words, cwd, client, f) {
+  if (!words.length) throw new TypeError("Pass a command after --");
+  const command = words.length > 1 ? words : words[0];
+  const [{ commandChecks }, { rulesForCommand }, { normKey, relation }] = await Promise.all([
+    import("./src/resources.mjs"),
+    import("./src/rules.mjs"),
+    import("./src/claims.mjs"),
+  ]);
+  const { needs, problems } = rulesForCommand(command, cwd, client.dir);
+  const { check = [] } = commandChecks(command, cwd);
+  const { claims } = await client.get("/board");
+  const session = f.session || process.env.ROSTER_SESSION || (await inferSession(client));
+  const wanted = [
+    ...check.map((key) => ({ key: normKey(key), why: "the command names it", then: "checked, not claimed" })),
+    ...needs.map(({ key, run, file, background }) => ({
+      key,
+      why: 'the rule "' + run + '" in ' + file + " needs it",
+      then: background ? "held until released, because it runs in the background" : "held while it runs",
+    })),
+  ].filter(({ key }) => key);
+  const results = wanted.map(({ key, why, then }, i) => {
+    const alone = i >= check.length || key.scheme === "file";
+    const holder = claims.find((c) => c.holder !== session && relation(normKey(c.key), key) && (alone || c.mode === "x"))?.holder;
+    return { key: key.display, why, result: holder ? "refused, " + holder + " holds it" : then };
+  });
+  if (f.json) return { refused: results.some((r) => r.result.startsWith("refused")), results, problems };
+  const lines = results.map((r) => r.key + "  " + r.result + ". " + r.why[0].toUpperCase() + r.why.slice(1) + ".");
+  return [...(lines.length ? lines : ["Nothing to check. The command would run."]), ...problems].join("\n");
+}
+
 function forumText(data) {
   if (data.channels)
     return (
@@ -225,7 +258,8 @@ async function main() {
       const harness = need("harness", f.harness);
       if (!["claude", "codex"].includes(harness)) throw new TypeError("Choose claude or codex");
       const events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"];
-      if (harness === "claude") events.push("PostToolUse", "Stop");
+      events.push("PostToolUse");
+      if (harness === "claude") events.push("PostToolUseFailure", "Stop");
       const hooks = {};
       for (const event of events) {
         const command = "roster hook --harness " + harness;
@@ -233,6 +267,8 @@ async function main() {
         if (harness === "claude" && event.endsWith("ToolUse"))
           group.matcher =
             "^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.+_(?:write|create|edit|delete|move|rename)_file)$";
+        // Tells roster that a command ended, which releases what a rule held for it.
+        if (event === "PostToolUseFailure" || (harness === "codex" && event === "PostToolUse")) group.matcher = "^Bash$";
         hooks[event] = [group];
       }
       return { hooks };
@@ -286,6 +322,18 @@ async function main() {
         after: f.after,
         mail: !f["no-mail"],
       });
+    }
+    case "rules": {
+      const rules = await import("./src/rules.mjs");
+      const files = rules.loadRules(cwd, client.dir);
+      if (sub === "check") return explain(positionals.slice(2), cwd, client, f);
+      if (sub) throw new TypeError("Use roster rules or roster rules check -- COMMAND");
+      if (f.json) return files.map(({ file, error, rules }) => ({ file, error, rules: rules.map(({ run, key }) => ({ run, needs: key.display })) }));
+      const lines = files.flatMap(({ file, error, rules }) => [
+        file + (error ? "  ignored: " + error : ""),
+        ...rules.map(({ run, key }) => "  " + run + "  needs " + key.display),
+      ]);
+      return lines.join("\n") || "No rules here. Add .roster.json at the repository root or rules.json in " + client.dir;
     }
     case "board":
       return get("/board", { format: f.json ? "json" : "md" });

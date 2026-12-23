@@ -41,7 +41,8 @@ on the integration. Remove the added hook groups to disconnect.
 
 Both adapters handle session start and end, prompt submission and tool
 checks. They retain automatic edit claims until expiry, explicit release or
-session end. Claude Code also checks mail after tools and can continue once
+session end. Both report when a command ends, which releases what a
+[rule](guide.md#rules-for-commands) held for it. Claude Code also checks mail after tools and can continue once
 at stop for pending work. Codex hosts with a turn notification command can
 run `roster hook --harness codex-notify` with the notification JSON as a
 final argument to report an idle turn.
@@ -154,8 +155,8 @@ status_line_provider = { server = "roster-statusline", tool = "statusline" }
 Call `toolResources` with the tool name, input, and an absolute working
 directory. It returns `files` for exclusive edit claims, `keys` for
 advisory shell activity, and `check` and `trees` for what a shell command
-would change. Pass the whole result to `/guard`. You can also construct these arrays directly if
-your host uses different payloads.
+would change. Pass the whole result to `/guard`. You can also construct
+these arrays directly if your host uses different payloads.
 
 ```js
 import { createClient } from "@hanqiuli/roster";
@@ -180,8 +181,8 @@ Use a distinct, stable `hsid` for each real conversation. The daemon checks
 all files in a single request and rejects conflicting edits with HTTP 409.
 Handle failures before invoking the tool. The built-in hooks deny conflicts
 and let work continue with a warning if the daemon is unreachable. Set
-`ROSTER_STRICT=1` to deny recognized writes, in tools and commands, during an outage or when
-the adapter cannot determine every file in an edit. Custom adapters can
+`ROSTER_STRICT=1` to deny recognized writes, in tools and commands, during
+an outage or when the adapter cannot determine every file in an edit. Custom adapters can
 pass `{ strict: true }` as the fourth argument to `toolResources` and
 handle the resulting `TypeError` before running a tool.
 `ROSTER_DISABLE=1` disables participation in the adapters.

@@ -153,11 +153,18 @@ export function commandChecks(command, cwd) {
   };
 }
 
+// The command a tool call would run, or null for any other tool.
+export function shellCall(tool, input, cwd) {
+  if (!SHELL_TOOL.test(String(tool).replace(/^functions\./, ""))) return null;
+  const command = literal(input?.command ?? input?.cmd ?? input?.CommandLine ?? input);
+  const base = [input?.Cwd, input?.cwd, input?.workdir].find((dir) => typeof dir === "string" && dir);
+  const background = input?.run_in_background === true || input?.async === true;
+  return { command, dir: base ? resolve(cwd ?? "/", base) : cwd, background };
+}
+
 export function toolResources(tool, input, cwd, options) {
   const files = pathsInToolInput(tool, input, cwd, options).map((file) => "file:" + file);
-  if (!SHELL_TOOL.test(String(tool).replace(/^functions\./, ""))) return { files, keys: [] };
-  const command = input?.command ?? input?.cmd ?? input?.CommandLine ?? input;
-  const base = [input?.Cwd, input?.cwd, input?.workdir].find((dir) => typeof dir === "string" && dir);
-  const dir = base ? resolve(cwd ?? "/", base) : cwd;
-  return { files, keys: resourcesInCommand(command), ...commandChecks(command, dir) };
+  const call = shellCall(tool, input, cwd);
+  if (!call) return { files, keys: [] };
+  return { files, keys: resourcesInCommand(call.command), ...commandChecks(call.command, call.dir) };
 }

@@ -100,6 +100,9 @@ resources. Reserve them separately with `/claim` when you need exclusion.
 `check` lists resources a command would change: the request is denied if a
 peer holds one, and nothing is claimed for them. `trees` lists checkouts a
 command rewrites as a whole, such as a hard reset. It only adds a warning.
+`hold` claims keys for the length of one tool call. Send the same `call` ID to
+`/release` when it ends. `/idle`, `/leave` and `/beat` with `prompt: true` end
+every such hold. `background` claims keys until they are released.
 
 ```js
 import { toolResources } from "@hanqiuli/roster/resources";
@@ -166,7 +169,7 @@ finally:
 | `POST /beat`, `/idle`, `/leave` | Report activity, check for work at turn end, or release a session |
 | `GET /whoami`, `/brief` | Session status or a text summary. Pass `mail=false` to keep mail unread |
 | `GET /peers`, `/board` | Live sessions or full state. The board also accepts `format=md` |
-| `POST /claim`, `/release` | Acquire or release a key. `mode` is `x` or `s` and `ttlMs` is in milliseconds |
+| `POST /claim`, `/release` | Acquire or release a key, or end the holds of a tool call with `call`. `mode` is `x` or `s` and `ttlMs` is in milliseconds |
 | `POST /guard`, `/touch` | Guard a multi-file edit or observe resource use |
 | `POST /share`, `/unshare` | Record or leave an explicitly authorized file-sharing arrangement |
 | `POST /post` | Direct or broadcast message. Use `kind` for decisions and handoffs |

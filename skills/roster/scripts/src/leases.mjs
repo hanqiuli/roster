@@ -17,7 +17,7 @@ function describe(want, hits) {
   const lines = hits.slice(0, 3).map((c) => {
     const through = c.key === want.key ? "" : " through " + c.display;
     const about = [inert(c.note).replace(/\s+/g, " ").slice(0, 120), age(c.since)].filter(Boolean).join(", ");
-    return want.display + " is claimed by " + c.holder + through + " (" + about + ")";
+    return inert(want.display) + " is claimed by " + c.holder + inert(through) + " (" + about + ")";
   });
   if (hits.length > 3) lines.push(hits.length - 3 + " more claims overlap");
   return lines.join(". ");
@@ -56,7 +56,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
 
   function prune(slot, c, now) {
     if (!isLive(c.holder)) drop(slot, c, "released after exit");
-    else if ((c.auto || c.ttlExplicit) && now - c.since >= c.ttlMs) drop(slot, c, "expired");
+    else if ((c.auto || c.ttlExplicit) && c.ttlMs && now - c.since >= c.ttlMs) drop(slot, c, "expired");
     else return false;
     return true;
   }
@@ -112,9 +112,9 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       ({ display }) => !display.startsWith(root + "/") || checkout(display) === root,
     );
     if (!hits.length) return [];
-    const held = hits.slice(0, 3).map((c) => c.display + " (" + c.holder + ")");
+    const held = hits.slice(0, 3).map((c) => inert(c.display) + " (" + c.holder + ")");
     if (hits.length > 3) held.push(hits.length - 3 + " more");
-    return ["This command changes all of " + root + ", where peers hold " + held.join(", ")];
+    return ["This command changes all of " + inert(root) + ", where peers hold " + held.join(", ")];
   }
 
   function acquire(who, want, { mode = "x", note = "", ttlMs, quiet = false }) {
@@ -135,6 +135,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       claim.ttlMs = ttlMs ?? inherited ?? (quiet ? leaseMs : null);
       claim.ttlExplicit = !quiet && !!claim.ttlMs;
       claim.note = note || claim.note || "";
+      if (!quiet) delete claim.calls;
     }
     claim.since = Date.now();
     if (!previous) index.set(slot, claim);
@@ -154,6 +155,47 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     }
     save();
     return { granted: true, key: want.key, display: want.display, epoch: claim.epoch, renewed: !!previous };
+  }
+
+  // Holds a key while a tool call runs. A claim made on purpose already covers it.
+  function holdForCall(who, want, call, note) {
+    for (const [, c] of index.owned(who)) if (!c.calls && c.mode === "x" && covers(c.parsed, want)) return;
+    const { key } = acquire(who, want, { quiet: true, ttlMs: Infinity, note });
+    for (const [slot, c] of index.owned(who))
+      if (c.parsed.key === key && c.mode === "x") {
+        c.calls = [...new Set([...(c.calls ?? []), call])];
+        markClaim(slot);
+      }
+  }
+
+  function endCalls(who, call) {
+    const ended = [];
+    for (const [slot, c] of index.owned(who)) {
+      if (!c.calls || (call && !c.calls.includes(call))) continue;
+      ended.push(c);
+      c.calls = call ? c.calls.filter((id) => id !== call) : [];
+      if (c.calls.length) markClaim(slot);
+      else remove(slot);
+    }
+    if (ended.length) save();
+    return ended;
+  }
+
+  // A background command outlives its tool call, so only the agent can tell when it ends.
+  function keep(who, keys, note) {
+    const kept = [];
+    for (const want of keys) {
+      let mine = false;
+      for (const [, c] of index.owned(who)) mine ||= !c.auto && c.mode === "x" && covers(c.parsed, want);
+      if (mine) continue;
+      acquire(who, want, { note });
+      kept.push(want.display);
+    }
+    return kept.map(
+      (key) =>
+        "You hold " + key + " because the command runs in the background. When it has ended, run: " +
+        "roster release --session " + who + " --key " + key,
+    );
   }
 
   function release(who, want, autoOnly, note, epoch) {
@@ -224,8 +266,13 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       return hits.length ? deny(want, hits) : acquire(b.session, want, b);
     },
 
-    "POST /guard"({ session, files = [], keys = [], check = [], trees = [] }) {
+    // files are claimed for editing, hold until the tool call ends, and background until
+    // released. check must be free of peers, trees only warn, and keys are recorded.
+    "POST /guard"({ session, files = [], keys = [], check = [], trees = [], hold = [], background = [], call, note }) {
       const paths = files.map(grantKey);
+      const during = hold.map(grantKey);
+      const lasting = background.map(grantKey);
+      if ([...during, ...lasting].some((k) => !k || k.scheme === "file")) return bad("Invalid guard key");
       const remote = keys.map(normKey);
       if (paths.some((k) => k?.scheme !== "file") || remote.includes(null)) return bad("Invalid guard key");
       const edits = [...new Map(paths.map((file) => [file.key, file])).values()];
@@ -239,13 +286,24 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
         const hits = conflicts(key, "x", session).filter((c) => key.scheme === "file" || c.mode === "x");
         if (hits.length) return refuse(key, hits);
       }
+      for (const key of [...during, ...lasting]) {
+        const hits = conflicts(key, "x", session);
+        if (hits.length) return refuse(key, hits);
+      }
       const { warn } = touch(session, [...edits, ...remote]);
+      for (const key of during) holdForCall(session, key, call || "call", note);
+      warn.push(...keep(session, lasting, note));
       for (const tree of trees.map(normKey).filter(Boolean)) warn.push(...rewrites(session, tree));
       const claims = edits.map((file) => acquire(session, file, { quiet: true, note: "editing" }));
       return { granted: true, claims, warn };
     },
 
     "POST /release"(b) {
+      if (b.call) {
+        const ended = endCalls(b.session, b.call);
+        const warn = b.keep ? ended.flatMap((c) => keep(b.session, [c.parsed], c.note)) : [];
+        return { ok: true, released: b.keep ? [] : ended.map((c) => c.parsed.display), warn };
+      }
       if (b.allAuto) {
         const released = [];
         for (const [slot, c] of index.owned(b.session)) {
@@ -341,5 +399,5 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     },
   };
 
-  return { routes: handlers, claimsOf, releaseAllOf, prune, hasClaim: (key) => index.hasExact(normKey(key)) };
+  return { routes: handlers, claimsOf, releaseAllOf, endCalls, prune, hasClaim: (key) => index.hasExact(normKey(key)) };
 }

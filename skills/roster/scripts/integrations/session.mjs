@@ -1,4 +1,6 @@
-import { isWriteTool, toolResources } from "../src/resources.mjs";
+import { basename } from "node:path";
+import { isWriteTool, shellCall, toolResources } from "../src/resources.mjs";
+import { rulesForCommand } from "../src/rules.mjs";
 
 // Rejoin only on a definite session miss. A timeout may mean a write succeeded.
 const recoverable = new Set(["/beat", "/brief", "/guard", "/idle", "/mail"]);
@@ -52,20 +54,39 @@ export function participant(client, hsid, describe, joined, session, signal) {
   const post = (route, body, options) => request("post", route, body, options);
   const get = (route, query, options) => request("get", route, query, options);
 
-  async function guard(tool, input, cwd) {
+  // Returns a denial or warnings. The fingerprint of unreadable rules lets a host report them once.
+  async function guard(tool, input, cwd, { call, badRules = "" } = {}) {
+    let needs = [];
+    let problems = [];
+    try {
+      const shell = shellCall(tool, input, cwd);
+      if (shell) ({ needs, problems } = rulesForCommand(shell.command, shell.dir, client.dir, shell.background));
+    } catch {
+      problems = ["Roster could not read the rules for this command."];
+    }
+    const report = problems.join(" | ");
+    const result = await check(tool, input, cwd, needs, call);
+    if (report === badRules) return result;
+    return { ...result, badRules: report, warnings: [...(result.warnings ?? []), ...problems] };
+  }
+
+  async function check(tool, input, cwd, needs, call) {
     let files, wanted;
     const strict = process.env.ROSTER_STRICT === "1";
     try {
       wanted = toolResources(tool, input, cwd, { strict });
       files = wanted.files;
+      const keys = (background) => needs.filter((n) => n.background === background).map((n) => n.key.key);
+      if (needs.length)
+        Object.assign(wanted, { hold: keys(false), background: keys(true), call, note: needs[0].run });
       if (!files.length && isWriteTool(tool, input))
         return { warnings: ["Roster could not identify the edit path."] };
     } catch {
       const message = "Roster could not identify the requested resources.";
       return strict ? { denial: message } : { warnings: [message] };
     }
-    if (!Object.values(wanted).some((list) => list.length)) return {};
-    const changes = files.length + (wanted.check?.length ?? 0);
+    if (!Object.values(wanted).some((list) => list?.length)) return {};
+    const changes = files.length + needs.length + (wanted.check?.length ?? 0);
     let result;
     try {
       result = await post("/guard", wanted);
@@ -85,9 +106,18 @@ export function participant(client, hsid, describe, joined, session, signal) {
       ?.map((c) => c.holder)
       .filter(Boolean)
       .join(", ");
+    const rule = needs.find((n) => n.key.key === result.key);
+    const why = rule ? '. A rule in ' + basename(rule.file) + ' says "' + rule.run + '" needs it' : "";
     return {
-      denial: result.warn?.join(" | ") || result.error || "File claimed by " + (holders || "another session"),
+      denial: (result.warn?.join(" | ") || result.error || "File claimed by " + (holders || "another session")) + why,
     };
+  }
+
+  // Ends what rules held for a tool call, or keeps it for a command that moved to the background.
+  async function endCall(call, keep = false) {
+    if (!session || !call) return [];
+    const { warn = [] } = await post("/release", { call, keep }).catch(() => ({}));
+    return warn;
   }
 
   async function ack(mail) {
@@ -100,6 +130,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
     post,
     get,
     guard,
+    endCall,
     ack,
     get id() {
       return session;

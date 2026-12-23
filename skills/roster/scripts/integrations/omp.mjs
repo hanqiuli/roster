@@ -1,6 +1,7 @@
 import { basename, dirname } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { createClient } from "../src/client.mjs";
+import { shellCall } from "../src/resources.mjs";
 import { participant } from "./session.mjs";
 
 const CHILD_DIR = /^\d{4}-\d{2}-\d{2}T[\dZ.:-]+_[0-9a-f-]{30,}$/i;
@@ -221,28 +222,34 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
       if (route === "/hello") throw new Error("The parent session has ended");
       return client.post(route, ...rest);
     };
-    return participant({ post }, undefined, () => ({}), undefined, process.env.ROSTER_SESSION);
+    return participant({ post, dir: client.dir }, undefined, () => ({}), undefined, process.env.ROSTER_SESSION);
   }
 
   pi.on("tool_call", async (event) => {
     if (!current && !(child && process.env.ROSTER_SESSION)) return;
-    const { peer = inherited(), cwd, warnings } = current ?? child;
-    const result = await peer.guard(event.toolName, event.input, event.cwd || cwd);
+    const host = current ?? child;
+    const { peer = inherited(), cwd, warnings } = host;
+    const { toolCallId: call } = event;
+    const result = await peer.guard(event.toolName, event.input, event.cwd || cwd, { call, badRules: host.badRules });
+    host.badRules = result.badRules ?? host.badRules;
     if (result.denial) return { block: true, reason: "roster: " + result.denial };
     if (result.warnings?.length && event.toolCallId) warnings.set(event.toolCallId, result.warnings);
   });
 
   pi.on("tool_result", async (event) => {
     if (!current && !child) return;
-    const { peer, warnings } = current ?? child;
-    if (peer && event.toolName === "hub") return bridgeHub(event, peer).catch(log);
-    if (peer && event.toolName === "todo" && !event.isError) {
+    const { peer = child && inherited(), warnings } = current ?? child;
+    const kept = shellCall(event.toolName)
+      ? await peer.endCall(event.toolCallId, event.details?.async?.state === "running")
+      : [];
+    if (current && event.toolName === "hub") return bridgeHub(event, peer).catch(log);
+    if (current && event.toolName === "todo" && !event.isError) {
       const task = focus(event.details);
       if (task !== undefined) await peer.post("/beat", { focus: task }).catch(log);
     }
-    const items = warnings.get(event.toolCallId);
+    const items = [...(warnings.get(event.toolCallId) ?? []), ...kept];
     warnings.delete(event.toolCallId);
-    if (items?.length && !event.isError) {
+    if (items.length && !event.isError) {
       const warning = { type: "text", text: "roster: " + items.join(" | ") };
       return { content: [...(event.content ?? []), warning] };
     }
