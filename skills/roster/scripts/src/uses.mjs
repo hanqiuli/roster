@@ -9,16 +9,31 @@ const DEV_SERVER =
 const DEV_SCRIPT = /^(?:dev|start|serve|preview|storybook)$/;
 const ROSTER = /^roster(?:\.mjs)?$/;
 
+const RUN_VALUES = new Set([
+  "name", "env", "env-file", "network", "net", "volume", "mount", "user", "workdir", "entrypoint",
+  "platform", "restart", "memory", "cpus", "label", "device", "hostname", "add-host", "shm-size",
+  "ipc", "pid", "cap-add", "cap-drop", "security-opt", "ulimit", "runtime", "cpuset-cpus", "cpuset-mems",
+  "memory-swap", "log-driver", "log-opt", "userns", "group-add", "dns", "pull", "tmpfs", "network-alias",
+]);
+
 function dockerRun(args) {
   const ports = [];
   const gpus = [];
-  if (args[args[0] === "container" ? 1 : 0] !== "run") return { ports, gpus };
-  args.forEach((arg, i) => {
+  const run = args[0] === "container" ? 1 : 0;
+  if (args[run] !== "run") return { ports, gpus };
+  // Options after the image belong to the program in the container.
+  for (let i = run + 1; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith("-") || arg === "--") break;
     const [, option, attached] = /^(-p|--publish|--gpus)=?(.*)$/s.exec(arg) ?? [];
-    const value = attached || args[i + 1];
+    if (!option) {
+      if (/^-[acehlmuvw]$/.test(arg) || (arg.startsWith("--") && RUN_VALUES.has(arg.slice(2)))) i++;
+      continue;
+    }
+    const value = attached || args[++i];
     if (option === "--gpus") gpus.push(...(/device=([\d,]+)/.exec(value)?.[1].split(",") ?? []));
-    else if (option) ports.push(/^(?:[\d.]+:|\[[^\]]*\]:)?(\d+):\d+(?:\/\w+)?$/.exec(value)?.[1]);
-  });
+    else ports.push(/^(?:[\d.]+:|\[[^\]]*\]:)?(\d+):\d+(?:\/\w+)?$/.exec(value)?.[1]);
+  }
   return { ports, gpus };
 }
 

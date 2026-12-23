@@ -255,3 +255,11 @@ test("reading the environment and shell constants do not take a port or gpu", ()
   for (const command of ["env PORT=3000 printenv PORT", "CUDA_VISIBLE_DEVICES=0 printenv CUDA_VISIBLE_DEVICES", "PORT=3000 true"])
     assert.deepEqual(commandChecks(command, "/w"), {}, command);
 });
+
+test("container arguments after the image do not publish ports or reserve devices", () => {
+  for (const command of ["docker run image app -p 3000:80", "podman run --rm image app --gpus device=0"])
+    assert.deepEqual(commandChecks(command, "/w"), {}, command);
+  assert.deepEqual(commandChecks("docker run --name web -p 3000:80 -e A=B image app -p 4000:80", "/w").check, ["port:3000"]);
+  assert.deepEqual(commandChecks("docker run --ipc host --gpus device=0 image", "/w").check, ["gpu:localhost:0"]);
+  assert.deepEqual(commandChecks("docker run --cap-add SYS_NICE -p 3000:80 image", "/w").check, ["port:3000"]);
+});
