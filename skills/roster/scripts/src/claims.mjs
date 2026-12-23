@@ -36,6 +36,8 @@ export function normKey(raw) {
   if (typeof raw !== "string" || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(raw)) return null;
   const text = raw.trim();
   const match = text.match(/^([A-Za-z][A-Za-z0-9+.-]*):(\/\/)?(.*)$/);
+  // Without this, a bare path would become a task that no file guard ever meets.
+  if (!match && /^~?\/./.test(text)) return fileKey(text, false);
   const scheme = match ? match[1].toLowerCase() : "task";
   const rest = match ? match[3] : text;
 
