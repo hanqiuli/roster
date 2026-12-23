@@ -104,3 +104,19 @@ test("a fresh panel link works in a tab that is already open", async () => {
   assert.deepEqual(page.keys, ["Bearer old", "Bearer new"]);
   assert.equal(page.location.hash, "", "the key must not stay in the address");
 });
+
+test("a board change replaces only the rows that changed", async () => {
+  const data = board();
+  const page = open("#key", data);
+  await settle();
+  const [one, two] = page.rows();
+  data.sessions[1].focus = "something else";
+  data.sessions.push(session("three", "third"));
+  await page.refresh();
+  assert.equal(page.rows()[0], one, "an unchanged row keeps its focus and selection");
+  assert.notEqual(page.rows()[1], two);
+  assert.equal(page.rows().length, 3);
+  data.sessions.splice(1);
+  await page.refresh();
+  assert.deepEqual(page.rows(), [one]);
+});

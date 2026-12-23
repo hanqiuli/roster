@@ -124,6 +124,19 @@ function row(item, counts) {
   return el;
 }
 
+// Unchanged items stay in the page, so a refresh keeps keyboard focus and selected text.
+function update(list, items) {
+  items.forEach((item, i) => {
+    const old = list.children[i];
+    if (!old) return list.append(item);
+    if (old.isEqualNode(item)) return;
+    const focused = old.contains(document.activeElement);
+    old.replaceWith(item);
+    if (focused) item.querySelector("button")?.focus();
+  });
+  while (list.children.length > items.length) list.lastChild.remove();
+}
+
 function render() {
   if (!data) return;
   const filter = $("input").value.trim().toLowerCase();
@@ -140,15 +153,15 @@ function render() {
   $("#count").textContent = items.length;
   const counts = new Map();
   if (view === "sessions") for (const c of data.claims) counts.set(c.holder, (counts.get(c.holder) || 0) + 1);
-  const rows = $("#rows");
-  rows.replaceChildren(...items.slice(0, limit).map((item) => row(item, counts)));
+  const rows = items.slice(0, limit).map((item) => row(item, counts));
   $("#more").hidden = items.length <= limit;
   if (!items.length) {
     const [message, example] = filter ? ["No matches. Try a different filter."] : empty[view];
     const notice = node("p", message, "empty");
     if (example) notice.append(node("code", example));
-    rows.append(notice);
+    rows.push(notice);
   }
+  update($("#rows"), rows);
   const events = data.recent.slice(-8).reverse();
   $("#events").replaceChildren(
     ...events.map((ev) => {
