@@ -297,3 +297,22 @@ test("a background directory change or a pipeline cannot move the next command",
   for (const command of ["cd sub | cat; rm held", "cd sub & rm held", "true | cd sub; rm held", "cd sub && rm x & rm held"])
     assert.equal(commandChecks(command, "/w").check?.at(-1), path, command);
 });
+
+test("strict hooks without a session id deny recognized shell writes only", async (t) => {
+  const { hook, client, cwd } = await hosted(t);
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  process.env.ROSTER_STRICT = "1";
+  for (const harness of ["claude", "codex"]) {
+    const call = (command) => hook("PreToolUse", { session_id: "", tool_name: "Bash", tool_input: { command } }, harness);
+    assert.equal((await call("rm held")).permissionDecision, "deny");
+    assert.equal((await call("cat held")).permissionDecision, undefined);
+  }
+  const toolCall = { name: "run_command", args: { CommandLine: "rm held" } };
+  const replies = [];
+  await runAntigravity({ hookEventName: "PreToolUse", cwd, toolCall }, client, (reply) => replies.push(reply));
+  assert.equal(replies[0].decision, "deny");
+});

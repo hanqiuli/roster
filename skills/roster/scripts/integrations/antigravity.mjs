@@ -13,8 +13,7 @@ import {
   saveHookState,
   tmuxInfo,
 } from "../src/hooks.mjs";
-import { isWriteTool } from "../src/resources.mjs";
-import { participant } from "./session.mjs";
+import { needsGuard, participant } from "./session.mjs";
 
 function fallback(event) {
   if (event === "PreToolUse") return { decision: "allow" };
@@ -51,7 +50,7 @@ export async function runAntigravity(payload, client, emit) {
   if (!event || process.env.ROSTER_DISABLE === "1") return emit(fallback(event));
   const { name, args } = payload.toolCall ?? {};
   if (!id) {
-    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(name, args))
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && needsGuard(name, args, cwd, client.dir))
       return emit({ decision: "deny", reason: "Roster cannot guard an edit without a conversation ID." });
     return emit(fallback(event));
   }

@@ -5,6 +5,14 @@ import { rulesForCommand } from "../src/rules.mjs";
 // Rejoin only on a definite session miss. A timeout may mean a write succeeded.
 const recoverable = new Set(["/beat", "/brief", "/guard", "/idle", "/mail"]);
 
+export function needsGuard(tool, input, cwd, profile) {
+  if (isWriteTool(tool, input)) return true;
+  const { files, check } = toolResources(tool, input, cwd);
+  if (files.length || check?.length) return true;
+  const shell = shellCall(tool, input, cwd);
+  return !!shell && rulesForCommand(shell.command, shell.dir, profile).needs.length > 0;
+}
+
 export function participant(client, hsid, describe, joined, session, signal) {
   let joining;
   async function hello(options = {}) {

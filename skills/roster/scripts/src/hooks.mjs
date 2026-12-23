@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { participant } from "../integrations/session.mjs";
+import { needsGuard, participant } from "../integrations/session.mjs";
 import { createClient } from "./client.mjs";
 import { privateDir } from "./config.mjs";
-import { isWriteTool, shellCall } from "./resources.mjs";
+import { shellCall } from "./resources.mjs";
 
 function hookPath(dir, harness, sid) {
   const name = createHash("sha256")
@@ -121,8 +121,9 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   const child = !!(p.agent_id && p.session_id && p.agent_id !== p.session_id);
   const after = event === "PostToolUse" || event === "PostToolUseFailure";
   if (!event || (child && event !== "PreToolUse" && !after) || p.is_subagent || p.parent_session_id) return;
+  const cwd = p.cwd || process.cwd();
   if (!sid) {
-    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(p.tool_name, p.tool_input)) {
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && needsGuard(p.tool_name, p.tool_input, cwd, client.dir)) {
       await emit({
         hookSpecificOutput: {
           hookEventName: event,
@@ -133,7 +134,6 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     return;
   }
-  const cwd = p.cwd || process.cwd();
   const state = loadHookState(client.dir, harness, sid);
   const save = (patch) => saveHookState(client.dir, harness, sid, patch);
   const tmux = tmuxInfo();
