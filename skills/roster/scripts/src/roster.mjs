@@ -564,8 +564,7 @@ function forgetSession(s) {
 }
 
 function reserveSessionRoom(needed) {
-  let count = Object.keys(state.sessions).length;
-  if (count + needed <= MAX_SESSIONS) return true;
+  if (registry.size + needed <= MAX_SESSIONS) return true;
   const referenced = new Set();
   for (const d of Object.values(state.dispatches)) {
     referenced.add(d.from);
@@ -575,11 +574,10 @@ function reserveSessionRoom(needed) {
     .filter((s) => (s.status === "gone" || s.status === "left") && !referenced.has(s.id))
     .sort((a, b) => (a.ended || a.lastBeat) - (b.ended || b.lastBeat));
   for (const s of departed) {
-    if (count + needed <= MAX_SESSIONS) break;
+    if (registry.size + needed <= MAX_SESSIONS) break;
     forgetSession(s);
-    count--;
   }
-  return count + needed <= MAX_SESSIONS;
+  return registry.size + needed <= MAX_SESSIONS;
 }
 
 const {

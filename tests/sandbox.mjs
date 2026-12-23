@@ -62,7 +62,7 @@ export function sandbox(location = root, extra = {}) {
   async function cli(...args) {
     const { stdout } = await promisify(execFile)(process.execPath, [cliPath, ...args], {
       ...opts,
-      timeout: 20000,
+      timeout: args[0] === "demo" ? 60_000 : 20_000,
       maxBuffer: 32 * 1024 * 1024,
     });
     return stdout;

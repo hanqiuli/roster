@@ -2,6 +2,8 @@ import { createNameAllocator } from "./names.mjs";
 
 export function createRegistry(dir, sessions) {
   const allocate = createNameAllocator(dir, sessions);
+  // Counting the whole profile at each admission makes a batch quadratic.
+  let size = 0;
   const conversations = new Map();
   const key = (harness, hsid) => JSON.stringify([harness, hsid]);
   const find = (harness, hsid) => hsid && conversations.get(key(harness, hsid));
@@ -11,18 +13,22 @@ export function createRegistry(dir, sessions) {
   }
   const live = (s) => s?.status === "active" || s?.status === "idle";
   for (const s of Object.values(sessions)) {
+    size++;
     if (!live(find(s.harness, s.hsid))) remember(s);
   }
 
   function register(s) {
     if (Object.hasOwn(sessions, s.id)) forget(sessions[s.id]);
     sessions[s.id] = s;
+    size++;
     remember(s);
   }
 
   function forget(s) {
+    if (sessions[s.id] !== s) return;
     if (find(s.harness, s.hsid) === s) conversations.delete(key(s.harness, s.hsid));
     delete sessions[s.id];
+    size--;
     allocate.reset();
   }
 
@@ -55,5 +61,5 @@ export function createRegistry(dir, sessions) {
     return { workers };
   }
 
-  return { allocate, find, register, forget, batch };
+  return { allocate, find, register, forget, batch, get size() { return size; } };
 }
