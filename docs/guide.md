@@ -90,6 +90,7 @@ independently. `task:build` covers `task:build/tests` and leaves
 | Host | `pod:worker` | Jobs and GPUs on that host. Alias of `host:worker` |
 | GPU | `gpu:worker:0` | Only GPU 0. Equivalent to `host://worker/gpu/0` |
 | Job | `job:worker:build` | A named job. `screen:` and `tmux:` use the same namespace |
+| Port | `port:3000` | A port on this machine |
 | Object prefix | `s3://bucket/data/test` | A slash-delimited prefix. `gs://` and `r2://` are separate |
 | Custom resource | `lab:floor-2/camera-3` | Any new scheme works without code changes |
 | Task | `task:parser/error` | A bare `parser/error` also means this task |
@@ -99,7 +100,9 @@ are supported. Windows drive and UNC paths are lowercased. Paths are
 normalized lexically, without following symlinks or resolving hard links.
 Use one spelling for aliases and mounts, including on case-insensitive Macs.
 Resource keys label work. Roster makes no connections to the named hosts or
-cloud services.
+cloud services. `localhost` and this machine's own name are the same host.
+Agents with hooks are also [refused commands](adapters.md#what-is-checked-in-a-shell-command)
+that would write to or occupy something a peer holds.
 
 ```sh
 roster claim --session writer --key task:parser --mode s

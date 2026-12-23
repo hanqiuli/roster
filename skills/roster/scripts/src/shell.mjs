@@ -149,7 +149,7 @@ const GCLOUD_VALUE = /^--(?!(?:tunnel-through-iap|internal-ip|dry-run|quiet|plai
 export function operands(args, value, limit = Infinity) {
   const found = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith("-")) i += value.test(args[i]) ? 1 : 0;
+    if (args[i].startsWith("-") && args[i] !== "-") i += value.test(args[i]) ? 1 : 0;
     else if (found.push(args[i]) > limit) return [...found, ...args.slice(i + 1)];
   }
   return found;

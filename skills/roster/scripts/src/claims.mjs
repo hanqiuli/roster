@@ -1,7 +1,9 @@
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
 
 const hosts = new Set(["host", "pod", "gpu", "job", "screen", "tmux"]);
+// A claim on this machine means the same under each of its names.
+const here = new Set(["localhost", "127.0.0.1", hostname(), hostname().split(".")[0]].map((name) => name.toLowerCase()));
 const buckets = new Set(["s3", "gs", "r2"]);
 
 function fileKey(value, hasSlashes) {
@@ -47,8 +49,9 @@ export function normKey(raw) {
 
   if (hosts.has(scheme)) {
     const segs = rest.split(/[:/]/).filter(Boolean);
-    const authority = segs.shift()?.toLowerCase();
+    let authority = segs.shift()?.toLowerCase();
     if (!authority) return null;
+    if (here.has(authority)) authority = "localhost";
     if (segs.length && scheme !== "pod" && scheme !== "host") segs.unshift(scheme === "gpu" ? "gpu" : "job");
     const tail = segs.length ? "/" + segs.join("/") : "";
     const display =

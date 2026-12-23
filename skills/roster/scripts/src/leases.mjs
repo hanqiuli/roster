@@ -24,6 +24,9 @@ function describe(want, hits) {
 }
 
 export function createLeases({ state, emit, isLive, save, markClaim }) {
+  // A stored host claim can predate the common name for this machine.
+  for (const claim of Object.values(state.claims))
+    if (claim.parsed?.scheme === "host") claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
   const index = new ClaimIndex(state.claims);
 
   function remove(slot) {
@@ -232,7 +235,8 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
         if (hits.length) return refuse(file, hits);
       }
       for (const key of check.map(normKey).filter(Boolean)) {
-        const hits = conflicts(key, "x", session);
+        // A shared claim protects a file's content. It does not reserve a port, GPU or prefix.
+        const hits = conflicts(key, "x", session).filter((c) => key.scheme === "file" || c.mode === "x");
         if (hits.length) return refuse(key, hits);
       }
       const { warn } = touch(session, [...edits, ...remote]);

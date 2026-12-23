@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { visitCommands } from "./shell.mjs";
 import { writeTargets } from "./targets.mjs";
+import { machineTargets, storageTargets } from "./uses.mjs";
 
 const WRITE_TOOL =
   /^(write|edit|multi_?edit|ast_edit|notebook_?edit|apply_patch|str_replace_editor|create_file|write_file|edit_file|write_to_file|(?:multi_)?replace_file_content|delete_file|move_file|rename_file)$/i;
@@ -127,15 +128,19 @@ export function resourcesInCommand(command) {
   return [...keys];
 }
 
-// Resources a command would change on this machine. Someone else's claim on one of
-// them should stop the command. Text that is not a plain name is left out.
+// Resources a command would change or occupy. Someone else's claim on one of them
+// should stop the command. Text that is not a plain name is left out.
 export function commandChecks(command, cwd) {
   const check = new Set();
   const trees = new Set();
   visitCommands(
     literal(command),
     (one) => {
+      for (const url of storageTargets(one)) check.add(url);
+      const { ports, gpus } = machineTargets(one);
+      for (const gpu of gpus) check.add("gpu:" + (one.host ?? "localhost") + ":" + gpu);
       if (one.host) return;
+      for (const port of ports) check.add("port:" + port);
       const { files, tree } = writeTargets(one);
       for (const file of files) check.add("file:" + file);
       if (tree) trees.add("file:" + tree);

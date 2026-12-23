@@ -203,9 +203,21 @@ Nothing is claimed, so logs and build output never fill the board.
 | `rm -rf dir` | The folder and every claim inside it |
 | `git checkout -- f`, `git restore f` | The file or folder |
 | `git stash`, `git reset --hard`, `git clean` | A warning if a peer holds a file in that checkout |
+| `--port N`, `PORT=N cmd`, `docker run -p N:M`, `python -m http.server N`, and `-p N` for known dev servers | `port:N` |
+| `aws s3 cp/mv/sync/rm`, `aws s3api put/copy/delete-object`, `gsutil`, `gcloud storage`, `s5cmd`, `rclone` | The object or prefix written or deleted |
+| `CUDA_VISIBLE_DEVICES=N cmd`, `docker run --gpus device=N`, also inside `ssh HOST '...'` | `gpu:HOST:N` |
 
 Quotes, heredocs, `cd`, subshells, `bash -c` and wrappers such as `sudo` or
-`timeout` are understood. A command sent over `ssh` changes another machine,
-so its files are left alone. These are not seen: variables, globs, `xargs`,
-`find -exec`, aliases, scripts, `make`, formatters, `patch`, and code passed
-to Python or Node. Use explicit claims around those.
+`timeout` are understood. A command sent over `ssh` runs on another machine,
+so its files and ports are left alone.
+
+Ports, buckets and GPUs are refused only for an exclusive claim. Connecting
+to a port and reading a bucket stay free, and so does plain `ssh HOST`,
+which only warns. For a local GPU use `gpu:localhost:N` or this machine's
+name. Both mean the same. An `rclone` remote is matched when its name starts
+with `s3`, `gs`, `gcs` or `r2`.
+
+These are not seen: a port set in a config file or by `docker compose`,
+`export PORT=N` on its own line, `--gpus all`, Slurm requests, variables,
+globs, `xargs`, `find -exec`, aliases, scripts, `make`, formatters, `patch`,
+and code passed to Python or Node. Use explicit claims around those.
