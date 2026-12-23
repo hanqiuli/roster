@@ -118,6 +118,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
       if ([400, 413].includes(error.status) && files.length) {
         return { denial: error.message || "Roster rejected the edit." };
       }
+      if (error.status === 429) return unavailable("Roster could not check this call. " + error.message + ".");
       if (error.status !== 409 || !Array.isArray(error.data?.conflicts)) return unavailable();
       result = error.data;
     }

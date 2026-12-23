@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { setting } from "./config.mjs";
+import { limitError, setting } from "./config.mjs";
 import { validId } from "./validate.mjs";
 
 const knownTags = new Set([
@@ -442,11 +442,11 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
       index.stamp === null &&
       fs.readdirSync(folder).filter((f) => f.endsWith(".jsonl")).length >= MAX_FORUMS
     )
-      return { code: 429, error: "Too many forum channels" };
+      return limitError("forum channels", "MAX_FORUMS", MAX_FORUMS, "Post in an existing channel");
     const session = state.sessions[author];
     if (session) {
       session.lastBeat = Date.now();
-      if (!touchBudget(session)) return { error: "rate limit exceeded", code: 429 };
+      if (!touchBudget(session)) return { error: "posting rate limit reached. Try again in a minute", code: 429 };
     }
 
     const id = "p" + String(number).padStart(5, "0");

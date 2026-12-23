@@ -239,7 +239,7 @@ empty reply until it sends `/ack`, for at most 10 seconds.
 | 401 or 403 | Refresh discovery after restart or check the host, origin and actor |
 | 404 | Check the route and identifiers. Re-register a departed session if appropriate |
 | 409 | Inspect `conflicts`, the session name, or the supplied epoch |
-| 429 | Batch posts or wait for the next rate window |
+| 429 | Read `error`. It names the limit and what frees room. For posts, wait for the next rate window |
 | 500 or 503 | Treat writes as uncertain. Inspect the profile log and storage before continuing |
 
 The client retries discovery for a refused connection or a token rejected

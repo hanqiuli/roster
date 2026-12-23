@@ -28,3 +28,10 @@ export function setting(name, fallback, min = 1, max = 2_147_483_647) {
   }
   return value;
 }
+
+// A limit that stops work says how to get past it.
+export const limitError = (what, name, value, advice) => ({
+  code: 429,
+  error: "This profile has reached its limit of " + value + " " + what + ". " + advice +
+    ", or set ROSTER_" + name + " higher and restart the daemon",
+});

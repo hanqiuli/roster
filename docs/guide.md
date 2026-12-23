@@ -369,7 +369,7 @@ table are milliseconds. Numeric settings accept positive integers.
 | `ROSTER_MAX_DISPATCHES` | 300 | History target. New tasks stop at twice this many open tasks |
 | `ROSTER_MAX_SESSIONS` | 20000 | Session records in the profile |
 | `ROSTER_MAX_CLAIMS` | 20000 | Active claims across all sessions |
-| `ROSTER_MAX_TOUCHES` | 4000 | Resources in the activity history |
+| `ROSTER_MAX_TOUCHES` | 4000 | Resources in the activity history. The least recently used one is forgotten first |
 | `ROSTER_MAX_SHARES` | 500 | File sharing grants |
 | `ROSTER_MAX_FORUMS` | 256 | Forum channels |
 | `ROSTER_MAX_SSE` | 64 | Open event streams |

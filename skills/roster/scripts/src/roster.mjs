@@ -7,7 +7,7 @@ import { createForums } from "./forums.mjs";
 import { createLeases } from "./leases.mjs";
 import { normKey } from "./claims.mjs";
 import { createWake } from "./wake.mjs";
-import { setting } from "./config.mjs";
+import { limitError, setting } from "./config.mjs";
 import { state, save, commit, storageFailure, markClaim } from "./state.mjs";
 export { commit, storageFailure };
 export const sequence = () => state.seq;
@@ -20,6 +20,7 @@ const MAX_EVENTS = setting("MAX_EVENTS", 500);
 const MAX_INBOX = setting("MAX_INBOX", 200);
 const MAX_DISPATCHES = setting("MAX_DISPATCHES", 300);
 const MAX_SESSIONS = setting("MAX_SESSIONS", 20_000);
+const sessionLimit = () => limitError("sessions", "MAX_SESSIONS", MAX_SESSIONS, "Try again when other agents have ended");
 const MAX_SSE = setting("MAX_SSE", 64);
 const MAX_HOP = setting("MAX_HOP", 2, 1, 32);
 const MAIL_BATCH = 12;
@@ -600,7 +601,7 @@ const {
 export const routes = {
   ...forumRoutes,
   ...leaseRoutes,
-  "POST /hello/batch": (b) => registry.batch(b, routes["POST /hello"], reserveSessionRoom),
+  "POST /hello/batch": (b) => registry.batch(b, routes["POST /hello"], (n) => (reserveSessionRoom(n) ? null : sessionLimit())),
   "POST /hello": (b) => {
     const harness = b.harness || "unknown";
     const hsid = b.hsid || b.session || null;
@@ -613,7 +614,7 @@ export const routes = {
     if (b.owner != null && harness !== "job") return { code: 400, error: "Only job sessions may set owner" };
     if (!s) {
       if (b.session?.toLowerCase() === "roster") return { code: 400, error: "Session name 'roster' is reserved" };
-      if (!reserveSessionRoom(1)) return { code: 429, error: "Too many sessions in profile" };
+      if (!reserveSessionRoom(1)) return sessionLimit();
       const id = b.session || registry.allocate(`${harness}:${hsid || b.cwd || ""}`, b.hint);
       if (state.sessions[id]) return { code: 409, error: "Session name already registered" };
       s = {
@@ -819,7 +820,7 @@ export const routes = {
     if (dup) return { ok: true, deduped: true, seq: dup.seq };
     if (!touchBudget(s)) return { error: "posting rate limit reached. Batch your updates", code: 429 };
     if (to !== "*" && unread(to).length >= 2 * MAX_INBOX)
-      return { error: `${to} has ${2 * MAX_INBOX} unread letters. The mailbox is full`, code: 429 };
+      return { error: `${to} has ${2 * MAX_INBOX} unread letters. The mailbox is full. Try again when they have read some, or use a forum`, code: 429 };
     const seq = emit({ from, to, topic, kind, body, key, ref: b.ref, trigger });
     save();
     let delivery = "broadcast";
@@ -849,12 +850,12 @@ export const routes = {
     const from = String(b.from || b.session || "");
     const sender = state.sessions[from];
     if (!sender) return { error: "Unknown session. Run hello first.", code: 404 };
-    if (!touchBudget(sender)) return { error: "posting rate limit reached", code: 429 };
+    if (!touchBudget(sender)) return { error: "posting rate limit reached. Try again in a minute", code: 429 };
     const openDispatches = Object.values(state.dispatches).filter(
       (d) => d.status !== "done" && d.status !== "failed",
     ).length;
     if (openDispatches >= 2 * MAX_DISPATCHES)
-      return { error: `too many open dispatches (${2 * MAX_DISPATCHES})`, code: 429 };
+      return { error: `too many open dispatches (${2 * MAX_DISPATCHES}). Close finished ones with roster done`, code: 429 };
     const to = String(b.to || "").trim();
     if (!to || !state.sessions[to])
       return { error: `unknown recipient '${to}'. use a live username from the board`, code: 404 };

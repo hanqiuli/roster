@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import { age, inert, oneLine } from "./board.mjs";
 import { ClaimIndex, clashes, normKey, relation } from "./claims.mjs";
-import { setting } from "./config.mjs";
+import { limitError, setting } from "./config.mjs";
 import { repoRoot } from "./presence.mjs";
 import { createQueue } from "./queue.mjs";
 
@@ -13,6 +13,10 @@ const MAX_PLACES_EACH = 32;
 const MAX_CLAIMS = setting("MAX_CLAIMS", 20_000);
 const MAX_TOUCHES = setting("MAX_TOUCHES", 4_000);
 const MAX_SHARES = setting("MAX_SHARES", 500);
+const claimLimit = () => ({
+  granted: false,
+  ...limitError("claims", "MAX_CLAIMS", MAX_CLAIMS, "Release claims you no longer need"),
+});
 function grantKey(raw) {
   const key = normKey(raw);
   return key && key.key.length <= 8192 ? key : null;
@@ -74,7 +78,12 @@ export function createLeases({
   let touchCount = Object.keys((state.touches ??= {})).length;
 
   function addTouch(key, display) {
-    if (Object.hasOwn(state.touches, key)) return state.touches[key];
+    const known = state.touches[key];
+    if (known) {
+      // The oldest entry goes first, so a resource in use moves to the end.
+      delete state.touches[key];
+      return (state.touches[key] = known);
+    }
     if (touchCount >= MAX_TOUCHES) {
       const existing = Object.keys(state.touches);
       for (const old of existing.slice(0, Math.max(0, existing.length - MAX_TOUCHES + 1))) delete state.touches[old];
@@ -240,8 +249,11 @@ export function createLeases({
         const advice = "Waiting would never end: " + links.join(", ") + ". Release a claim first";
         return { granted: false, code: 409, circle, conflicts: holders(ask).map((b) => b.claim), advice };
       }
-      if (waits.length >= MAX_PLACES || waits.filter((w) => w.who === ask.who).length >= MAX_PLACES_EACH)
-        return { granted: false, code: 429, error: "Too many places in line" };
+      const mine = waits.filter((w) => w.who === ask.who).length;
+      if (waits.length >= MAX_PLACES || mine >= MAX_PLACES_EACH) {
+        const full = mine >= MAX_PLACES_EACH ? "You already wait in " + mine + " lines" : "The line has no room";
+        return { granted: false, code: 429, error: full + ". Give up a place with roster release, or try again later" };
+      }
       place = ask;
       queue.join(place);
       commit(true);
@@ -479,13 +491,13 @@ export function createLeases({
       const { session: who, mode = "x", note = "", ttlMs = null } = b;
       const ask = { who, keys, mode, note, ttlMs, quiet: b.quiet, since: Date.now() };
       if (keys.length > MAX_CLAIMS)
-        return { granted: false, code: 429, error: "Request exceeds the profile claim limit" };
+        return claimLimit();
       const place = queue.find(ask);
       const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
       if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
       if (!fits(ask)) {
         if (place && b.wait != null) return wait(ask, Number(b.wait), response);
-        return { granted: false, code: 429, error: "Too many active claims in profile" };
+        return claimLimit();
       }
       if (place) queue.leave((w) => w === place);
       return grant(ask, b.quiet);
@@ -515,7 +527,7 @@ export function createLeases({
       }
       const wanted = [...edits, ...during, ...lasting];
       if (!fits({ who: session, keys: wanted }))
-        return { granted: false, code: 429, error: "Too many active claims in profile" };
+        return claimLimit();
       const { warn } = touch(session, [...edits, ...remote]);
       for (const key of check.map(normKey).filter(Boolean))
         for (const [, c] of index.related(key))
@@ -588,7 +600,7 @@ export function createLeases({
       const members = [b.session, ...peers].sort();
       const id = JSON.stringify([want.key, members]);
       if (!Object.hasOwn(state.shares, id) && Object.keys(state.shares).length >= MAX_SHARES)
-        return { code: 429, error: "Too many active co-ownership grants" };
+        return limitError("shared files", "MAX_SHARES", MAX_SHARES, "End one with roster unshare");
       state.shares[id] = {
         key: want.key,
         display: want.display,

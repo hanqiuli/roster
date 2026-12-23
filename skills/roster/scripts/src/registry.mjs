@@ -52,8 +52,8 @@ export function createRegistry(dir, sessions) {
         return { code: 409, error: "A worker ID is already registered with a different team" };
       if (!existing) adding++;
     }
-    if (adding && reserveRoom && !reserveRoom(adding))
-      return { code: 429, error: "Too many sessions in profile" };
+    const full = adding && reserveRoom?.(adding);
+    if (full) return full;
     const workers = hsids.map((hsid) => {
       const { session } = hello({ harness, team, hsid, mode: "quiet" });
       return { hsid, session };

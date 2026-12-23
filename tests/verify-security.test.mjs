@@ -270,6 +270,31 @@ test("daemon bounds open dispatches, touches, shares, sessions, claims, forum ch
   assert(Object.keys(disk.touches).length <= 5, "touches exceeded cap: " + Object.keys(disk.touches).length);
 });
 
+test("an agent at a limit reads which one it is and how to go on", async (t) => {
+  const { box, hook, cwd } = await hosted(t, { ROSTER_MAX_CLAIMS: "1", ROSTER_MAX_SESSIONS: "2" });
+  const edit = (session_id, file) =>
+    hook("PreToolUse", { session_id, tool_name: "Edit", tool_input: { file_path: join(cwd, file) } });
+  assert.deepEqual(await edit("first", "a"), {});
+  const { additionalContext } = await edit("first", "b");
+  assert.match(additionalContext, /limit of 1 claims\. Release claims you no longer need, or set ROSTER_MAX_CLAIMS/);
+  assert.match((await edit("second", "c")).additionalContext, /limit of 2 sessions\. .+ROSTER_MAX_SESSIONS/);
+
+  const { id: session } = (await box.request("/peers")).sessions.find((s) => s.id !== "peer");
+  await box.request("/release", { session, allAuto: true });
+  await box.request("/claim", { session: "peer", key: "task:held" });
+  for (let i = 0; i < 32; i++) await box.request("/claim", { session, key: "task:held/" + i, wait: 0 }, 202);
+  const { error } = await box.request("/claim", { session, key: "task:held/32", wait: 0 }, 429);
+  assert.match(error, /You already wait in 32 lines\. Give up a place with roster release/);
+});
+
+test("a full activity history forgets the least recently used resource", async (t) => {
+  const { box } = await hosted(t, { ROSTER_MAX_TOUCHES: "2" });
+  await box.request("/hello", { session: "other" });
+  const touch = async (session, key) => (await box.request("/touch", { session, key })).warn;
+  for (const key of ["task:a", "task:b", "task:a", "task:c"]) await touch("peer", key);
+  assert.deepEqual(await touch("other", "task:a"), ["`task:a` is also in use by peer"]);
+});
+
 test("background release commands quote keys safely and roster run terminates exec options", async (t) => {
   const s = sandbox();
   t.after(() => s.close());
