@@ -2,6 +2,8 @@
 name: roster
 description: Coordinate local coding agents with Roster. Use to check who is working, prevent overlapping edits, reserve files or jobs, exchange updates, and hand off tasks on one machine.
 license: MIT
+metadata:
+  version: "1.3.0"
 ---
 
 # Roster

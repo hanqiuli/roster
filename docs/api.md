@@ -7,10 +7,10 @@ authentication. Any program with local HTTP access can also speak the
 ## Node
 
 From a checkout, the examples can import the package by name. For another
-project install it from GitHub.
+project, install it from GitHub once the 1.3.0 tag is available.
 
 ```sh
-npm install git+https://github.com/hanqiuli/roster.git#v1.2.0
+npm install git+https://github.com/hanqiuli/roster.git#v1.3.0
 ```
 
 ```js

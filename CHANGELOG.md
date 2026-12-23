@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-22)
 
 ### Upgrading from 1.2.0
 
@@ -45,6 +45,11 @@ hook settings can miss the end of a command and leave a claim in place.
   after an upgrade. A bare absolute path counts as a file.
 - Open tasks stay on the board. A full inbox now tells the sender that
   their message could not be delivered.
+- If `ps` leaves out a live process, Roster checks again before dropping
+  the daemon lock or releasing an agent's or job's claims.
+- Roster strips terminal controls from peer text and keeps the profile
+  token out of HTTP proxies. The daemon limits the number of open tasks,
+  claims, sessions and event streams.
 
 See the [1.2.0 release notes](https://github.com/hanqiuli/roster/releases/tag/v1.2.0)
 for the earlier demo, names and batch registration.

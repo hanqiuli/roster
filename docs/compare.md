@@ -1,7 +1,7 @@
 # Choosing how agents share a machine
 
 **Snapshot for 22 December 2026.** This date applies to every comparison
-below. The Roster examples use the unreleased checkout. We ran Roster with
+below. The Roster examples use the 1.3.0 checkout. We ran Roster with
 local hook inputs. For the other tools we read the linked documentation
 and did not run the products. The recommendations are judgments about
 which problem to solve.

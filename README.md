@@ -32,7 +32,7 @@ If each worktree can use its own port, let both servers run.
 
 ## Install
 
-Use this checkout for the new hooks. Roster has
+Use this checkout for the Roster 1.3.0 hooks. Roster has
 [zero package dependencies](package.json). The 1.2.0 release predates
 these checks. [Upgrading from 1.2.0](CHANGELOG.md#upgrading-from-120)
 also requires a daemon restart.
