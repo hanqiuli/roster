@@ -187,3 +187,13 @@ test("roster rules lists the sources and explains a command without changing any
   assert.equal(JSON.parse(await cli("check", "--json", "--cwd", cwd, "--", "vite --port 3000")).refused, true);
   assert.equal((await claims()).length, 1);
 });
+
+test("a rule held after daemon recovery is released when the command ends", async (t) => {
+  const { box, claims, end, bash } = await project(t, ["npm test", "db:test"]);
+  const { saveHookState } = await import("../skills/roster/scripts/src/hooks.mjs");
+  saveHookState(box.dir, "claude", "claude-thread", { frozen: Date.now() });
+  await bash("npm test");
+  assert.deepEqual(await claims(), [["db:test", true]]);
+  await end();
+  assert.deepEqual(await claims(), []);
+});

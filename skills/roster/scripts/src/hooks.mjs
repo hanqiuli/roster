@@ -168,7 +168,8 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     return;
   }
-  const frozen = Date.now() - (state.frozen ?? 0) < 30_000;
+  const sinceTimeout = Date.now() - (state.frozen ?? 0);
+  const frozen = sinceTimeout >= 0 && sinceTimeout < 30_000;
   const result = { hookEventName: event };
   const context = [];
   const start = event === "SessionStart";
@@ -185,11 +186,12 @@ export async function runHook(harness, p, client = createClient(), emit = print)
       save({ contextId });
     }
   } else if (event === "PreToolUse") {
-    const { denial, warnings, badRules } = await peer.guard(p.tool_name, p.tool_input, cwd, {
+    const { denial, warnings, badRules, guarded } = await peer.guard(p.tool_name, p.tool_input, cwd, {
       call: p.tool_use_id,
       badRules: state.badRules,
     });
-    if (badRules !== undefined) save({ badRules });
+    if (badRules !== undefined || (guarded && state.frozen))
+      save({ ...(badRules !== undefined && { badRules }), ...(guarded && { frozen: 0 }) });
     if (denial) {
       result.permissionDecision = "deny";
       result.permissionDecisionReason = "roster: " + denial;
