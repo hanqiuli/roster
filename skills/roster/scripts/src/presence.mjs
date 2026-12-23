@@ -22,7 +22,7 @@ function probe(pids) {
     }
     return live;
   }
-  const r = spawnSync("ps", ["-o", "pid=,lstart=", "-p", pids.join(",")], {
+  const r = spawnSync("ps", ["-o", "pid=,stat=,lstart=", "-p", pids.join(",")], {
     encoding: "utf8",
     timeout: 4000,
     env: PS_ENV,
@@ -33,10 +33,11 @@ function probe(pids) {
   }
   const alive = {};
   for (const line of String(r.stdout || "").split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+(.+)$/);
+    const m = line.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/);
     if (!m && line.trim()) return null;
-    if (!m) continue;
-    const start = Date.parse(m[2].trim() + " UTC") / 1000;
+    // A zombie has already exited. Only its parent can clear the entry.
+    if (!m || m[2].startsWith("Z")) continue;
+    const start = Date.parse(m[3].trim() + " UTC") / 1000;
     if (!Number.isFinite(start)) return null;
     alive[Number(m[1])] = start;
   }
