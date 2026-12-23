@@ -16,7 +16,11 @@ test("key aliases identify the same resource", () => {
     const expected = normKey(group[0]);
     assert.ok(expected);
     for (const key of group) assert.deepEqual(normKey(key), expected);
-    assert.deepEqual(normKey(expected.key), expected);
+    // A Windows file key only retains the folded spelling, unlike the original edit.
+    const display = process.platform === "win32" && expected.scheme === "file"
+      ? expected.display.toLowerCase()
+      : expected.display;
+    assert.deepEqual(normKey(expected.key), { ...expected, display });
   }
   assert.equal(normKey("file:/").key, "file://");
   assert.equal(normKey("file:/").display, "/");
