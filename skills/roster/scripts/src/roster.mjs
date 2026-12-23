@@ -513,7 +513,7 @@ function board(format) {
 }
 function touchBudget(s) {
   const now = Date.now();
-  s.postWindow = s.postWindow && now - s.postWindow.since < 60_000 ? s.postWindow : { since: now, n: 0 };
+  s.postWindow = s.postWindow && Math.abs(now - s.postWindow.since) < 60_000 ? s.postWindow : { since: now, n: 0 };
   s.postWindow.n++;
   return s.postWindow.n <= POST_BUDGET;
 }
@@ -740,7 +740,7 @@ export const routes = {
         e.ref === b.ref &&
         e.trigger === trigger &&
         !e.taken &&
-        Date.now() - e.ts < DEDUP_MS,
+        Math.abs(Date.now() - e.ts) < DEDUP_MS,
     );
     if (dup) return { ok: true, deduped: true, seq: dup.seq };
     if (!touchBudget(s)) return { error: "posting rate limit reached. Batch your updates", code: 429 };

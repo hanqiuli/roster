@@ -35,3 +35,15 @@ test("a night asleep does not end a manual session, silence while awake does", a
   await request("/sweep", {});
   await request("/claim", { ...draft, session: "boss" });
 });
+
+test("a clock set back an hour neither drops repeated mail nor blocks posting", async (t) => {
+  const { request, set } = await clocked(t, { ROSTER_POST_BUDGET: "5" });
+  const note = { session: "boss", to: "worker", body: "Status?" };
+  await request("/post", note);
+  set(-3_600_000);
+  assert.equal((await request("/post", note)).deduped, undefined);
+  for (let i = 0; i < 4; i++) await request("/post", { ...note, body: "Note " + i });
+  await request("/post", { ...note, body: "Over budget" }, 429);
+  set(-3_600_000 + 61_000);
+  await request("/post", { ...note, body: "Next minute" });
+});
