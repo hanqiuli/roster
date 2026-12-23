@@ -66,7 +66,7 @@ export function machineTargets(command) {
     !words.slice(0, 3).some((word) => ROSTER.test(basename(word))))
     found = { ports: listenPorts(command), gpus: env.CUDA_VISIBLE_DEVICES?.split(",") ?? [] };
   return {
-    ports: found.ports.filter((port) => /^\d{1,5}$/.test(port) && port > 0),
+    ports: found.ports.filter((port) => /^\d{1,5}$/.test(port) && port > 0).map((port) => String(Number(port))),
     gpus: found.gpus.filter((gpu) => /^\d+$/.test(gpu)),
   };
 }

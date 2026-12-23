@@ -316,3 +316,8 @@ test("strict hooks without a session id deny recognized shell writes only", asyn
   await runAntigravity({ hookEventName: "PreToolUse", cwd, toolCall }, client, (reply) => replies.push(reply));
   assert.equal(replies[0].decision, "deny");
 });
+
+test("zero padded port numbers identify the same listener", () => {
+  for (const command of ["python -m http.server 03000", "PORT=03000 npm start", "vite --port 03000"])
+    assert.deepEqual(commandChecks(command, "/w").check, ["port:3000"]);
+});
