@@ -54,12 +54,14 @@ export function idlePrompt(text) {
     /↑\/↓ Navigate|enter Confirm|Yes, allow|Allow once|Allow always|esc to cancel|Do you want to proceed|esc to interrupt|ctrl\+c to interrupt|Working\.\.\.|Thinking\.\.\.|Generating\.\.\./i;
   if (lines.slice(-18).some((line) => busy.test(line))) return { reason: "busy or confirmation menu active" };
   const divider = /^─{16,}$/;
-  if (divider.test(lines.at(-1))) {
-    if (!divider.test(lines.at(-3))) return { reason: "user draft present" };
-    lines.pop();
-  }
   const marker = /^[>❯›](?:\s|$)/;
-  const last = lines.at(-1) || "";
+  let last = lines.at(-1) || "";
+  // Claude Code draws its input between two dividers, with a short footer below them.
+  const end = lines.findLastIndex((line) => divider.test(line));
+  if (end >= 0 && end >= lines.length - 4 && !marker.test(last)) {
+    if (!divider.test(lines[end - 2])) return { reason: "user draft present" };
+    last = lines[end - 1];
+  }
   if (!marker.test(last)) return { reason: "user draft present" };
   return { input: last.slice(1).trim() };
 }
@@ -108,13 +110,15 @@ export function createWake({
       "-p",
       "-t",
       pane,
-      "#{pane_pid}|#{pane_current_command}|#{pane_in_mode}",
+      "#{pane_pid}|#{pane_current_command}|#{pane_in_mode}|#{pane_width}",
     ]);
     if (!info.ok) {
       log(`wake ${id}: pane ${pane} unreachable`);
       return;
     }
-    const [panePidStr, cmd = "", inMode = "0"] = info.stdout.trim().split("|");
+    const [panePidStr, title = "", inMode = "0", width] = info.stdout.trim().split("|");
+    // Claude Code's executable is named after its version.
+    const cmd = /^\d+\.\d+\.\d+$/.test(title) ? "claude" : title;
     const panePid = Number(panePidStr);
     const bumpBackoff = (reason) => {
       s.lastWake = Date.now();
@@ -151,6 +155,8 @@ export function createWake({
 
     const prompt = topD ? "[roster dispatch] Check pending tasks." : "[roster mail] Check incoming messages.";
 
+    // Wrapped text cannot be checked before Enter, and would stay behind as a draft.
+    if (Number(width) < prompt.length + 6) return bumpBackoff("pane too narrow");
     const sent = await tmuxCmd(socket, ["send-keys", "-t", pane, "-l", prompt]);
     if (!sent.ok) return bumpBackoff("send-keys text failed");
     await sleepMs(150);
