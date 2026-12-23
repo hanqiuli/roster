@@ -42,6 +42,9 @@ test("plain write commands name the file they change", () => {
     "(cd sub; ls); rm f.txt",
     "bash -c 'cd /w; rm f.txt'",
     "x=$(rm f.txt)",
+    "echo $'it\\'s' > f.txt",
+    "git stash push -m wip f.txt",
+    "git stash -- f.txt",
   ])
     assert.deepEqual(files(command), [here("f.txt")], command);
   assert.deepEqual(files("mv a.txt f.txt"), ["a.txt", "f.txt"].map(here));
@@ -51,6 +54,8 @@ test("plain write commands name the file they change", () => {
 test("text that only looks like a write is left alone", () => {
   for (const command of [
     "grep '>' f.txt",
+    "echo $'it\\'s > f.txt'",
+    "echo x > $'f\\x2etxt'",
     "echo 'rm f.txt'",
     "echo a # rm f.txt",
     "rm -rf $DIR/f.txt",
@@ -92,6 +97,7 @@ test("cp and mv into a folder change only the files they place there", (t) => {
   assert.deepEqual(check("cp /dev/null out/"), ["out/null"]);
   assert.deepEqual(check("mv x.txt out/"), ["x.txt", "out/x.txt"]);
   assert.equal(check("cp *.txt out"), undefined);
+  assert.equal(check("cp -r src/. out"), undefined);
   // Without -- a word is a file only if it exists, because it can also be a branch.
   writeFileSync(join(dir, "notes"), "");
   assert.deepEqual(check("git checkout notes"), ["notes"]);
@@ -328,4 +334,20 @@ test("strict hooks without a session id deny recognized shell writes only", asyn
 test("zero padded port numbers identify the same listener", () => {
   for (const command of ["python -m http.server 03000", "PORT=03000 npm start", "vite --port 03000"])
     assert.deepEqual(commandChecks(command, "/w").check, ["port:3000"]);
+});
+
+test("database clients name a port without listening on it", () => {
+  for (const client of ["pgbench", "pgcli", "createuser", "dropuser", "vacuumdb", "reindexdb", "clusterdb"])
+    assert.deepEqual(commandChecks(client + " --port 5432 app", "/w"), {}, client);
+  assert.deepEqual(commandChecks("postgres --port 5432", "/w"), { check: ["port:5432"] });
+});
+
+test("a stash of named files does not count as a stash of the checkout", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "roster-stash-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  mkdirSync(join(repo, ".git"));
+  for (const command of ["git stash push f.txt", "git stash push -- f.txt", "git stash -u -- f.txt"])
+    assert.deepEqual(commandChecks(command, repo), { check: ["file:" + join(repo, "f.txt")] }, command);
+  for (const command of ["git stash", "git stash -m wip", "git stash push -u", "git stash save wip"])
+    assert.deepEqual(commandChecks(command, repo), { trees: ["file:" + repo] }, command);
 });

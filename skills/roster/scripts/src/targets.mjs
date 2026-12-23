@@ -16,7 +16,9 @@ function copied(args, dir) {
   const target = literalPath(last, dir);
   const from = names.map((name) => literalPath(name, dir));
   const inside = target && (folder !== undefined || last.endsWith("/") || last.endsWith(sep) || names.length > 1 || isDirectory(target));
-  return { from, to: inside ? from.map((path) => path && join(target, basename(path))) : [target] };
+  // "src/." copies what is inside, under names we cannot tell.
+  const landing = (path, i) => path && !/(?:^|\/)\.$/.test(names[i]) && join(target, basename(path));
+  return { from, to: inside ? from.map(landing) : [target] };
 }
 
 // The script is the first operand of sed or perl unless an option supplies it.
@@ -47,6 +49,10 @@ function gitTargets(args, dir) {
   }
   if (verb === "checkout") return { files: cut < 0 ? paths.filter((path) => path && existsSync(path)) : paths };
   if (verb === "restore") return { files: has(/^(?:--staged|-S)$/) && !has(/^(?:--worktree|-W)$/) ? [] : paths };
+  if (verb === "stash" && (rest[0] === "push" || (cut >= 0 && rest[0].startsWith("-")))) {
+    const chosen = cut < 0 ? operands(rest.slice(1), /^(?:-m|--message)$/) : rest.slice(cut + 1);
+    if (chosen.length) return { files: chosen.map((name) => (name.startsWith(":") ? null : literalPath(name, dir))) };
+  }
   const whole =
     (verb === "stash" && (!rest.length || /^(?:push|save|-.*)$/.test(rest[0]))) ||
     (verb === "reset" && has(/^--hard$/)) ||

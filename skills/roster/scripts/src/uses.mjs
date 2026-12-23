@@ -3,7 +3,7 @@ import { executable, operands } from "./shell.mjs";
 
 // These can name a port or a GPU without occupying it: readers, clients, and tools for other machines.
 const BYSTANDER =
-  /^(?:echo|printf|cat|ls|e?grep|rg|sed|awk|jq|find|git|gh|test|\[|\[\[|ps|p?kill|pgrep|lsof|nmap|curl|wget|https?|nc|ncat|telnet|ssh|autossh|mosh|scp|sftp|rsync|psql|pg_\w+|createdb|dropdb|mysql\w*|mongo\w*|.+-cli|.*client|nvidia-smi|nvtop|aws|gcloud|az|kubectl|helm|oc|fly|flyctl|heroku|modal|tmux|screen)$/;
+  /^(?:echo|printf|cat|ls|e?grep|rg|sed|awk|jq|find|git|gh|test|\[|\[\[|ps|p?kill|pgrep|lsof|nmap|curl|wget|https?|nc|ncat|telnet|ssh|autossh|mosh|scp|sftp|rsync|psql|pg_\w+|pgbench|pgcli|(?:create|drop)(?:db|user)|(?:vacuum|reindex|cluster)db|mysql\w*|mongo\w*|.+-cli|.*client|nvidia-smi|nvtop|aws|gcloud|az|kubectl|helm|oc|fly|flyctl|heroku|modal|tmux|screen)$/;
 const DEV_SERVER =
   /^(?:next|nuxt|vite|serve|http-server|live-server|flask|rails|gatsby|storybook|start-storybook|astro|webpack|wrangler)$/;
 const DEV_SCRIPT = /^(?:dev|start|serve|preview|storybook)$/;

@@ -82,6 +82,13 @@ export function simpleCommands(text, outer = {}) {
       } else if (c === "\\") {
         if (text[i + 1] !== "\n") add(text[i + 1] ?? "");
         i += 2;
+      } else if (/^\$'/.test(text.slice(i, i + 2))) {
+        // Here a backslash can escape a quote. Any other escape leaves the word unknown.
+        const quoted = /\$'((?:[^'\\]+|\\[^])*)'?/y;
+        quoted.lastIndex = i;
+        const [all, inner] = quoted.exec(text);
+        add(inner.replace(/\\([^])/g, (_, escaped) => (/['"\\]/.test(escaped) ? escaped : "$")));
+        i += all.length;
       } else if (c === "'") {
         const end = text.indexOf("'", i + 1);
         add(text.slice(i + 1, end < 0 ? undefined : end));
