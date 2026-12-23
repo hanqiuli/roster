@@ -256,7 +256,8 @@ async function main() {
               },
             };
           }
-          throw new TypeError("Roster hook could not process the event", { cause: error });
+          // The exit code for a usage error would make hosts refuse a prompt or a stop.
+          if (!event) throw new TypeError("Roster hook could not process the event", { cause: error });
         }
         console.error("Roster hook:", event ? error.message : "Invalid JSON");
       }

@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { root, sandbox } from "./sandbox.mjs";
+
+function run(box, args, { input = "", env = {} } = {}) {
+  const result = spawnSync(process.execPath, [join(root, "roster.mjs"), ...args], {
+    cwd: box.dir,
+    env: { ...box.env, ...env },
+    encoding: "utf8",
+    timeout: 20_000,
+    input,
+  });
+  return { code: result.status, out: result.stdout, err: result.stderr };
+}
+
+test("strict mode never blocks a prompt or a stop when roster is unavailable", (t) => {
+  const box = sandbox();
+  t.after(box.close);
+  const file = join(box.dir, "unusable");
+  writeFileSync(file, "");
+  const env = { ROSTER_DIR: file, ROSTER_STRICT: "1" };
+  const hook = (harness, event, extra) =>
+    run(box, ["hook", "--harness", harness], {
+      env,
+      input: JSON.stringify({ hook_event_name: event, session_id: "s", cwd: box.dir, ...extra }),
+    });
+  for (const harness of ["claude", "codex"]) {
+    // Hosts read exit code 2 as a refusal. Codex then repeats its turn without end.
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]) {
+      const { code, out, err } = hook(harness, event);
+      assert.deepEqual([code, out], [0, ""], harness + " " + event);
+      assert.match(err, /Roster hook/);
+    }
+    const write = hook(harness, "PreToolUse", { tool_name: "Write", tool_input: { file_path: "a" } });
+    assert.equal(JSON.parse(write.out).hookSpecificOutput.permissionDecision, "deny");
+  }
+});
