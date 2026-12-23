@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -38,6 +38,7 @@ async function launch(dir, stale) {
   const log = join(dir, "daemon.log");
   const fd = openSync(log, "a", 0o600);
   let error;
+  let exited = false;
   try {
     const env = { ROSTER_DIR: dir };
     const allowed = /^(PATH|HOME|LOCALAPPDATA|SystemRoot|USERPROFILE|TMPDIR|TEMP|TMP|LANG|TZ|LC_ALL)$/i;
@@ -56,15 +57,21 @@ async function launch(dir, stale) {
     child.once("error", (e) => {
       error = e;
     });
+    child.once("exit", () => {
+      exited = true;
+    });
     child.unref();
   } finally {
     closeSync(fd);
   }
-  for (let i = 0; i < 100; i++) {
+  // Our child also exits when another starter owns the lock. Give up early only
+  // when the child is gone and the profile stays unowned.
+  for (let i = 0, unowned = 0; i < 100 && unowned < 6; i++) {
     if (error) throw error;
     await delay(Math.min(5 + i * 5, 50));
     const d = discover(dir);
     if (d && d.token !== stale?.token) return d;
+    if (exited) unowned = existsSync(join(dir, "daemon.lock")) ? 0 : unowned + 1;
   }
   throw new RosterError("Daemon failed to start. Check " + log);
 }
