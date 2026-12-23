@@ -229,10 +229,16 @@ function isLive(id) {
   return !!s && (s.status === "active" || s.status === "idle");
 }
 
+const SWEEP_MS = setting("SWEEP_MS", 15_000, 50);
+let lastSweep = Date.now();
 function sweep() {
   if (closing || storageFailure) return;
   const now = Date.now();
   const live = Object.values(state.sessions).filter((s) => s.status !== "left" && s.status !== "gone");
+  // A sleeping computer stops the agents too, so that time is not a missed heartbeat.
+  const gap = now - lastSweep;
+  if (gap > 2 * SWEEP_MS) for (const s of live) if (!s.pid) s.lastBeat = Math.min(now, s.lastBeat + gap);
+  lastSweep = now;
   const alive = probe([...new Set(live.filter((s) => s.pid).map((s) => s.pid))]);
   if (!alive) return; // unknown is not dead: try again next sweep
 
@@ -287,7 +293,7 @@ function sweep() {
   save();
 }
 
-const timers = [keepAlive, setInterval(sweep, setting("SWEEP_MS", 15_000, 50))];
+const timers = [keepAlive, setInterval(sweep, SWEEP_MS)];
 if (WAKE_HARNESSES.size) timers.push(setInterval(wakeSweep, 5_000));
 if (OMP_SESSIONS) timers.push(setInterval(scanOmp, 60_000, state));
 
