@@ -291,3 +291,9 @@ test("advisory bucket hints cannot crowd out a file check", async (t) => {
   const urls = Array.from({ length: 257 }, (_, i) => "s3://bucket/x" + i);
   assert.match(await denial("echo " + urls.join(" ") + " > held"), /claimed by peer/);
 });
+
+test("a background directory change or a pipeline cannot move the next command", () => {
+  const path = "file:" + resolve("/w/held");
+  for (const command of ["cd sub | cat; rm held", "cd sub & rm held", "true | cd sub; rm held", "cd sub && rm x & rm held"])
+    assert.equal(commandChecks(command, "/w").check?.at(-1), path, command);
+});

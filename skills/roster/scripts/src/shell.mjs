@@ -104,11 +104,20 @@ export function simpleCommands(text, outer = {}) {
         i++;
       } else {
         i++;
+        const pipe = c === "|" && text[i] !== "|";
+        if (pipe) command.piped = true;
         if (/[;&|()\n]/.test(c)) finish();
         else flush();
-        if (/[&|]/.test(c) && text[i] === "&") i++;
+        if (pipe) command.piped = true;
+        if ((/[&|]/.test(c) && text[i] === "&") || (c === "|" && text[i] === "|")) i++;
         else if (/[;&\n]/.test(c)) {
-          if (c === "&") for (const one of found.slice(list)) one.background = true;
+          if (c === "&") {
+            const child = Object.create(scope);
+            for (const one of found.slice(list)) {
+              one.background = true;
+              if (one.scope === scope) one.scope = child;
+            }
+          }
           list = found.length;
         }
         if (c === "(" && !arithmetic()) nested(")");
@@ -252,7 +261,7 @@ function walk(commands, visit, on, depth, detached = false) {
       remote = rest.join(" ") + "\n" + stdin;
     }
     visit({ name: called, words, args: given, raw: command.words, env, out, background, dir, redirectDir: scope.dir, host: on, hosts, remote });
-    if (/^(?:cd|pushd|popd)$/.test(name)) {
+    if (!command.piped && /^(?:cd|pushd|popd)$/.test(name)) {
       const target = args.find((arg) => !/^-[LPe@]+$|^--$/.test(arg)) ?? (name === "cd" ? "~" : "$");
       scope.dir = target === "-" ? null : literalPath(target, scope.dir);
     } else if (/^(?:ba|da|k|z)?sh$/.test(name)) {
