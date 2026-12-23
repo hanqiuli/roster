@@ -1,13 +1,17 @@
 const $ = (selector) => document.querySelector(selector);
 const nav = document.querySelectorAll("nav button");
-let key = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
-try {
-  if (key) sessionStorage.setItem("board-key", key);
-  else key = sessionStorage.getItem("board-key");
-} catch {
-  // With browser storage disabled the link works until the page is reloaded.
+let key;
+function readKey() {
+  key = location.hash.slice(1) || key;
+  history.replaceState(null, "", location.pathname);
+  try {
+    if (key) sessionStorage.setItem("board-key", key);
+    else key = sessionStorage.getItem("board-key");
+  } catch {
+    // With browser storage disabled the link works until the page is reloaded.
+  }
 }
+readKey();
 const fields = {
   sessions: ["id", "harness", "task", "focus", "team", "repo"],
   claims: ["display", "holder", "mode"],
@@ -222,5 +226,9 @@ $("#pause").onclick = () => {
   else refresh();
 };
 document.addEventListener("visibilitychange", refresh);
+addEventListener("hashchange", () => {
+  readKey();
+  refresh();
+});
 refresh();
 setInterval(refresh, 3000);
