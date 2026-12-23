@@ -244,3 +244,9 @@ test("shell comparisons inside conditional lists do not write files", () => {
   const out = "file:" + resolve("/w/log");
   assert.deepEqual(commandChecks("[[ z > held ]] > log", "/w").check, [out]);
 });
+
+test("looking up a command does not execute it", () => {
+  for (const command of ["command -v rm held", "command -V tee held", "command -pv rm held"])
+    assert.deepEqual(commandChecks(command, "/w"), {}, command);
+  assert.deepEqual(commandChecks("command -p rm held", "/w").check, ["file:" + resolve("/w/held")]);
+});

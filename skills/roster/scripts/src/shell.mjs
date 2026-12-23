@@ -180,6 +180,7 @@ function unwrap({ words }) {
     name = words[at].split("/").at(-1);
     const valued = WRAPPERS.get(name);
     if (valued === undefined) break;
+    if (name === "command" && /^-[pvV]*[vV]/.test(words[at + 1])) break;
     for (; words[at + 1]?.startsWith("-"); at++)
       if (words[at + 1].length === 2 && valued.includes(words[at + 1][1])) at++;
     if (name === "timeout") at++;
