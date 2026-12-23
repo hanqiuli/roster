@@ -17,13 +17,10 @@ handoff between the first and last workers. A coordinator can use the
 
 ## Run a manual handoff
 
-For a `roster` command in your terminal, install from this checkout.
-The earlier [v1.2.0 CLI](https://github.com/hanqiuli/roster/releases/download/v1.2.0/hanqiuli-roster-1.2.0.tgz)
-can also run this manual example. It lacks the new shell checks, rules,
-queue and job wrapper.
+For a `roster` command in your terminal, install the release.
 
 ```sh
-npm install --global .
+npm install --global https://github.com/hanqiuli/roster/releases/download/v1.3.0/hanqiuli-roster-1.3.0.tgz
 roster demo
 ```
 
