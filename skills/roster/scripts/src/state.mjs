@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -56,8 +57,13 @@ if (!Array.isArray(state.events)) throw new Error("Invalid events in state.json"
 
 function replace(path, text) {
   const tmp = path + "." + randomUUID() + ".tmp";
-  writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
-  renameSync(tmp, path);
+  try {
+    writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 // Record a whole guard request on one line before reporting success. A heartbeat
