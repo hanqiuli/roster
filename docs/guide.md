@@ -344,7 +344,7 @@ table are milliseconds. Numeric settings accept positive integers.
 | `ROSTER_SWEEP_MS` | 15000 | Liveness and expiry checks, minimum 50 |
 | `ROSTER_SAVE_MS` | 250 | Delay for batched state snapshots |
 | `ROSTER_MAX_EVENTS` | 500 | Recent event window |
-| `ROSTER_MAX_INBOX` | 200 | Target inbox length. Up to twice this many unread entries can remain |
+| `ROSTER_MAX_INBOX` | 200 | Target inbox length. A peer with twice this many unread letters is full, and `post` fails |
 | `ROSTER_MAX_DISPATCHES` | 300 | History target. Unfinished work is kept |
 | `ROSTER_MAX_HOP` | 2 | Highest accepted dispatch hop, at most 32 |
 | `ROSTER_POST_BUDGET` | 40 | Posting budget per session per minute |

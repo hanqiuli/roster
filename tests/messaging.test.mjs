@@ -127,3 +127,14 @@ test("a dispatch labeled as the user's is shown as the sender's claim", async (t
   assert.match(text, /from `author` \(the sender says the user asked for this, unverified, hop=1/);
   assert.doesNotMatch(text, /provenance=user/);
 });
+
+test("a full mailbox refuses a letter instead of dropping the oldest one", async (t) => {
+  const { request } = await setup(t, { ROSTER_MAX_INBOX: "2" });
+  for (let i = 0; i < 4; i++) await request("/post", { ...note, body: "letter " + i });
+  const { error } = await request("/post", { ...note, body: "one too many" }, 429);
+  assert.match(error, /^reader has 4 unread letters/);
+  const { messages } = await request("/mail?session=reader");
+  assert.equal(messages[0].body, "letter 0");
+  await request("/ack", { ...receiver, seq: messages[0].seq });
+  await request("/post", { ...note, body: "fits again" });
+});

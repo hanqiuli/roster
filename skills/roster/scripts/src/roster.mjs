@@ -780,6 +780,8 @@ export const routes = {
     );
     if (dup) return { ok: true, deduped: true, seq: dup.seq };
     if (!touchBudget(s)) return { error: "posting rate limit reached. Batch your updates", code: 429 };
+    if (to !== "*" && unread(to).length >= 2 * MAX_INBOX)
+      return { error: `${to} has ${2 * MAX_INBOX} unread letters. The mailbox is full`, code: 429 };
     const seq = emit({ from, to, topic, kind, body, key, ref: b.ref, trigger });
     save();
     let delivery = "broadcast";
