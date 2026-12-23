@@ -8,7 +8,8 @@ import { clean } from "./board.mjs";
 
 // The command waits for one line before it starts, so it can never run without its
 // claims. If this process dies first, the pipe closes and the command does not start.
-export const GATE = 'read _ <&3 || exit 125; exec 3<&-; exec -- "$@"';
+// Some shells treat "--" as the executable. Reject option-like names before exec.
+export const GATE = 'read _ <&3 || exit 125; exec 3<&-; case "$1" in -*) echo "Use a path for this command" >&2; exit 127;; esac; exec "$@"';
 const NOT_STARTED = 75;
 
 // Asks again until the claim is granted or the time is up. The daemon keeps the place
