@@ -32,19 +32,43 @@ test("default usernames are plain first names and collisions never reuse retaine
   assert(![session, second].includes(third));
 });
 
-test("a full username pool disambiguates with numbers and respects existing numbered sessions", (t) => {
+test("one seed can exhaust every short name and surname pair before numbers appear", (t) => {
   const s = profile(t);
   const sessions = Object.create(null);
   const allocate = createNameAllocator(s.dir, sessions);
-  const base = allocate("same project");
-  sessions[base + "2"] = {};
-  for (let i = 0; i < 1000; i++) {
-    const id = allocate("same project");
-    assert.match(id, /^[a-z]+[0-9]*$/);
+  const seed = "same project";
+  for (let i = 0; i < 256 + 65536; i++) {
+    const id = allocate(seed);
+    assert.match(id, i < 256 ? /^[a-z]+$/ : /^[a-z]+-[a-z]+$/);
     assert(!Object.hasOwn(sessions, id));
     sessions[id] = {};
   }
-  assert(Object.hasOwn(sessions, base + "3"));
+  const numbered = allocate(seed);
+  assert.match(numbered, /^[a-z]+-[a-z]+2$/);
+  assert(Object.hasOwn(sessions, numbered.slice(0, -1)));
+  sessions[numbered] = {};
+  sessions[numbered.slice(0, -1) + "3"] = {};
+  assert.equal(allocate(seed), numbered.slice(0, -1) + "4");
+  delete sessions.alex;
+  allocate.reset();
+  assert.equal(allocate(seed), "alex");
+});
+
+test("a rectangular custom pool uses every combination even across restarts", (t) => {
+  const s = profile(t);
+  const prefixes = ["east", "north", "south", "west"];
+  const suffixes = ["field", "hill", "brook"];
+  configure(s, { prefixes, suffixes });
+  const sessions = { "east-field": {}, "west-hill": {} };
+  const expected = new Set(prefixes.flatMap((p) => suffixes.map((q) => p + "-" + q)));
+  const allocate = createNameAllocator(s.dir, sessions);
+  for (let i = 0; i < 10; i++) {
+    const id = allocate("same");
+    assert(!Object.hasOwn(sessions, id));
+    sessions[id] = {};
+  }
+  assert.deepEqual(new Set(Object.keys(sessions)), expected);
+  assert.match(createNameAllocator(s.dir, sessions)("same"), /2$/);
 });
 
 test("manual usernames take precedence over hints and generated names", async (t) => {

@@ -1,13 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { firstNames, lastNames } from "./name-data.mjs";
 import { validId } from "./validate.mjs";
-
-const names = (
-  "alex ali amir ana andy anna arun ash ben blair cam casey charlie chris dana dani " +
-  "dev drew eli ellis emma erin finn gabriel harper hugo iris jae jamie jordan kai kim " +
-  "lee leo lily luis maya mia mina nico noa nova oliver omar pat priya quinn ravi " +
-  "ren riley robin rosa sam sasha sean sky taylor theo val wei yara yasmin yuki zoe"
-).split(" ");
 
 function words(list) {
   return (
@@ -46,34 +40,52 @@ function hash32(s) {
 
 export function createNameAllocator(dir, sessions) {
   const table = readNames(dir);
-  const next = new Map();
-  return function allocId(seed, hint) {
+  const { prefixes, suffixes } = table ?? { prefixes: firstNames, suffixes: lastNames };
+  const size = prefixes.length * suffixes.length;
+  const pair = (index) => prefixes[index % prefixes.length] + "-" + suffixes[Math.floor(index / prefixes.length)];
+  const free = (name) => !Object.hasOwn(sessions, name);
+  const numbers = new Map();
+  let first = 0;
+  let fallback = 0;
+
+  function allocate(seed, hint) {
     if (hint) {
-      const base = hint.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-      if (validId(base) && !Object.hasOwn(sessions, base)) return base;
+      const base = hint
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      if (validId(base) && free(base)) return base;
     }
-    let h = hash32(seed);
-    let name = names[h % names.length];
-    if (!table) {
-      for (let i = 0; i < names.length; i++) {
-        const candidate = names[(h + i) % names.length];
-        if (!Object.hasOwn(sessions, candidate)) return candidate;
-      }
-    } else {
-      const { prefixes, suffixes } = table;
-      // Keep the established two-word sequence, including how collisions are rehashed.
-      const used = new Set();
-      for (let i = 0; i < 4096; i++) {
-        name = prefixes[h % prefixes.length] + "-" + suffixes[Math.floor(h / prefixes.length) % suffixes.length];
-        if (!Object.hasOwn(sessions, name)) return name;
-        used.add(name);
-        if (used.size === prefixes.length * suffixes.length) break;
-        h = hash32(name + "#" + i);
-      }
+    const h = hash32(seed);
+    if (!table && first < firstNames.length) {
+      const wanted = firstNames[h % firstNames.length];
+      if (free(wanted)) return wanted;
+      while (first < firstNames.length && !free(firstNames[first])) first++;
+      if (first < firstNames.length) return firstNames[first];
     }
-    let n = next.get(name) ?? 2;
-    while (Object.hasOwn(sessions, name + n)) n++;
-    next.set(name, n + 1);
-    return name + n;
+
+    const wanted = pair(h % size);
+    if (free(wanted)) return wanted;
+    const alternate = pair(hash32(wanted + "#0") % size);
+    if (free(alternate)) return alternate;
+    // A diagonal walk varies both words even if every worker sends the same seed.
+    // Each occupied pair is skipped at most once between session purges.
+    while (fallback < size) {
+      const row = fallback % prefixes.length;
+      const column = (Math.floor(fallback / prefixes.length) + row) % suffixes.length;
+      const name = prefixes[row] + "-" + suffixes[column];
+      if (free(name)) return name;
+      fallback++;
+    }
+    let n = numbers.get(wanted) ?? 2;
+    while (!free(wanted + n)) n++;
+    numbers.set(wanted, n + 1);
+    return wanted + n;
+  }
+
+  allocate.reset = () => {
+    first = fallback = 0;
+    numbers.clear();
   };
+  return allocate;
 }
