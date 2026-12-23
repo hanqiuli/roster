@@ -67,10 +67,17 @@ export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
   }
   if (Array.isArray(input.paths)) for (const file of input.paths) add(file);
   else if (input.paths != null) invalid();
+  const patchTool = /^apply_patch$/i.test(tool);
   const body =
-    typeof input === "string" ? input : (input.input ?? input.patch ?? input.patchText ?? input.patch_text);
-  if (typeof body === "string" && (!paths.size || /^apply_patch$/i.test(tool))) {
-    const patch = /^apply_patch$/i.test(tool) && /^\*\*\* /m.test(body);
+    typeof input === "string"
+      ? input
+      : (input.input ??
+        input.patch ??
+        input.patchText ??
+        input.patch_text ??
+        (patchTool ? input.command : undefined));
+  if (typeof body === "string" && (!paths.size || patchTool)) {
+    const patch = patchTool && /^\*\*\* /m.test(body);
     for (const match of body.matchAll(patch ? PATCH_HEADER : EDIT_SECTION)) add(match[1].trim(), patch);
   }
   if (!paths.size || (/^(move|rename)_file$/i.test(tool) && paths.size < 2)) invalid();
