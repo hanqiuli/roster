@@ -1,11 +1,14 @@
 # Roster
 
-Roster’s Claude Code and Codex hooks refuse recognized shell commands
-that would take a port or GPU another agent has claimed on the same machine.
+**Your coding agents share one machine. Roster makes them take turns.**
 
-Two Git worktrees give you two copies of the code. Both test suites
-still want **port 3000**. The second server can fail to start. Worse,
-the tests can pass against the wrong build.
+Git worktrees keep your agents' files apart. The agents still share
+**port 3000**, the GPU, the database and the build folder. The second dev
+server fails to start or, worse, the tests pass against the other branch.
+
+With Roster, an agent claims what it needs. When another agent runs a
+command that would take it, the command is refused before it starts. The
+refusal says who has it, why, and how to wait.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/port-dark.svg">
@@ -13,7 +16,19 @@ the tests can pass against the wrong build.
     alt="mira claims port 3000 for checkout tests in Codex. The Claude Code hook refuses finn’s Vite command and shows how to wait. After mira releases the port, finn gets the claim and the retry passes.">
 </picture>
 
-## Replay the handoff
+- **It checks commands as well as edits.** The hooks for Claude Code and
+  Codex read the shell command and look for files, ports, GPUs and bucket
+  paths that somebody holds. [What they recognize](#what-gets-checked)
+- **A claim can last exactly as long as its job.** `roster run` keeps it
+  while the command runs, even if the agent and the wrapper are killed.
+- **Agents wait in line.** A refused agent can take a place in the queue,
+  and the place survives a crash of the daemon.
+- **They can also talk.** Every session has a name, a mailbox and a way to
+  [hand over work](docs/guide.md#dispatch-and-mail).
+
+It runs on your machine, needs no account and has zero dependencies.
+
+## See it in a minute
 
 From this checkout, all you need is Node.js 22 or newer.
 
