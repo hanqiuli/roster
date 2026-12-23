@@ -204,3 +204,9 @@ test("a nested shell sent to the background keeps its rule claim", async (t) => 
   await end();
   assert.deepEqual(await claims(), [["db:test", false]]);
 });
+
+test("repeating one rule cannot exceed the guard key limit", async (t) => {
+  const { hold, denial } = await project(t, ["npm test", "db:test"]);
+  await hold("db:test");
+  assert.match(await denial(Array(257).fill("npm test").join(" && ")), /claimed by peer/);
+});

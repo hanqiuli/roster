@@ -90,7 +90,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
     try {
       wanted = toolResources(tool, input, cwd, { strict });
       files = wanted.files;
-      const keys = (background) => needs.filter((n) => n.background === background).map((n) => n.key.key);
+      const keys = (background) => [...new Set(needs.filter((n) => n.background === background).map((n) => n.key.key))];
       if (needs.length)
         Object.assign(wanted, { hold: keys(false), background: keys(true), call, note: needs[0].run });
       if (!files.length && isWriteTool(tool, input))
