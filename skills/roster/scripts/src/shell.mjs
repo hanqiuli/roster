@@ -1,5 +1,5 @@
-import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, posix, resolve, win32 } from "node:path";
+import { localPath } from "./paths.mjs";
 
 // Splits shell text into simple commands. Quoted text and heredoc bodies stay data.
 // Commands of one shell share a scope, which a subshell inherits and cannot change.
@@ -179,7 +179,12 @@ export function operands(args, value, limit = Infinity) {
 }
 
 
-function unwrap({ words, scope }) {
+export function executable(word, remote = false) {
+  if (process.platform !== "win32" || remote) return word.split("/").at(-1);
+  return win32.basename(word).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
+}
+
+function unwrap({ words, scope }, remote) {
   const env = {};
   let dir = scope.dir;
   let at = 0;
@@ -190,7 +195,7 @@ function unwrap({ words, scope }) {
       env[variable] = value;
       continue;
     }
-    name = words[at].split("/").at(-1);
+    name = executable(words[at], remote);
     const valued = WRAPPERS.get(name);
     if (valued === undefined) break;
     if (name === "command" && /^-[pvV]*[vV]/.test(words[at + 1])) break;
@@ -212,7 +217,9 @@ function unwrap({ words, scope }) {
 // Only literal names can be resolved. Variables, globs and lists depend on the running shell.
 export function literalPath(word, dir) {
   if (!word || /[$*?[\]{}\x00-\x1f\x7f]/.test(word)) return null;
-  if (word === "~" || word.startsWith("~/")) return resolve(homedir() + word.slice(1));
+  // Check the shell namespace before Windows turns /dev/null into a drive path.
+  if (word.startsWith("/") && !word.startsWith("//") && /^\/dev(?:\/|$)/.test(posix.resolve(word))) return null;
+  word = localPath(word);
   if (word.startsWith("~") || (!dir && !isAbsolute(word))) return null;
   return resolve(dir ?? "/", word);
 }
@@ -220,7 +227,7 @@ export function literalPath(word, dir) {
 // Calls visit for each simple command, also inside nested shells and ssh. A command
 // on another machine has a host. Its hosts are the machines it connects to itself.
 export function visitCommands(command, visit, dir) {
-  const scope = { dir };
+  const scope = { dir: dir && localPath(dir) };
   const list = Array.isArray(command) ? [{ words: command, stdin: "", out: [], scope }] : simpleCommands(command, scope);
   walk(list, visit, undefined, 0);
 }
@@ -229,7 +236,7 @@ function walk(commands, visit, on, depth, detached = false) {
   for (const command of commands) {
     const { stdin, out, scope } = command;
     const background = detached || command.background;
-    const { name: called, words, args: given, env, dir } = unwrap(command);
+    const { name: called, words, args: given, env, dir } = unwrap(command, !!on);
     let name = called;
     let args = given;
     const nested = (text, host = on) => {
@@ -254,6 +261,7 @@ function walk(commands, visit, on, depth, detached = false) {
     }
     if (value && /^(?:scp|sftp|rsync)$/.test(name)) {
       for (const arg of operands(args, value)) {
+        if (!on && process.platform === "win32" && /^[a-z]:[\\/]/i.test(arg)) continue;
         const match = REMOTE_PATH.exec(arg) ?? (name === "sftp" ? LOGIN.exec(arg) : null);
         if (match) hosts.push(match[1] ?? match[2]);
       }

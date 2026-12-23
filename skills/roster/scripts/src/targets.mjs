@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { repoRoot } from "./presence.mjs";
 import { literalPath, operands } from "./shell.mjs";
 
@@ -15,7 +15,7 @@ function copied(args, dir) {
   const last = folder ?? names.pop();
   const target = literalPath(last, dir);
   const from = names.map((name) => literalPath(name, dir));
-  const inside = target && (folder !== undefined || last.endsWith("/") || names.length > 1 || isDirectory(target));
+  const inside = target && (folder !== undefined || last.endsWith("/") || last.endsWith(sep) || names.length > 1 || isDirectory(target));
   return { from, to: inside ? from.map((path) => path && join(target, basename(path))) : [target] };
 }
 

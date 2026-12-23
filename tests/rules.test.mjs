@@ -25,6 +25,7 @@ test("a rule matches one simple command word by word, wherever it hides", async 
   for (const [command, ...expected] of [
     ["npm run e2e", "port:3000"],
     ["CI=1 timeout 60 npm run e2e | tee log", "port:3000"],
+    [[process.platform === "win32" ? "C:\\Tools\\NPM.CMD" : "/bin/npm", "run", "e2e"], "port:3000"],
     ["cd sub && (npm run e2e)", "port:3000"],
     ["bash -c 'npm run e2e'", "port:3000"],
     ["npx prisma migrate dev --name x", "db:local"],

@@ -1,5 +1,5 @@
-import { basename } from "node:path/posix";
-import { operands } from "./shell.mjs";
+import { basename, posix } from "node:path";
+import { executable, operands } from "./shell.mjs";
 
 // These can name a port or a GPU without occupying it: readers, clients, and tools for other machines.
 const BYSTANDER =
@@ -37,7 +37,7 @@ function dockerRun(args) {
   return { ports, gpus };
 }
 
-function listenPorts({ name, words, args, env }) {
+function listenPorts({ name, words, args, env, host }) {
   const ports = [env.PORT];
   args.forEach((arg, i) => {
     if (arg === "--port") ports.push(args[i + 1]);
@@ -51,7 +51,7 @@ function listenPorts({ name, words, args, env }) {
   const manager = /^(?:npm|pnpm|yarn|bun)$/.test(name);
   if (
     flag >= 0 &&
-    words.slice(0, flag + 1).some((word) => DEV_SERVER.test(basename(word)) || (manager && DEV_SCRIPT.test(word)))
+    words.slice(0, flag + 1).some((word) => DEV_SERVER.test(executable(word, !!host)) || (manager && DEV_SCRIPT.test(word)))
   )
     ports.push(args[flag + 1]);
   return ports;
@@ -63,7 +63,7 @@ export function machineTargets(command) {
   let found = { ports: [], gpus: [] };
   if (name === "docker" || name === "podman") found = dockerRun(args);
   else if (name && !BYSTANDER.test(name) && !/^(?:printenv|true|false|:)$/.test(name) &&
-    !words.slice(0, 3).some((word) => ROSTER.test(basename(word))))
+    !words.slice(0, 3).some((word) => ROSTER.test(executable(word, !!command.host))))
     found = { ports: listenPorts(command), gpus: env.CUDA_VISIBLE_DEVICES?.split(",") ?? [] };
   return {
     ports: found.ports.filter((port) => /^\d{1,5}$/.test(port) && port > 0).map((port) => String(Number(port))),
@@ -82,7 +82,7 @@ const REMOVE = /^(?:rm|rb|delete|deletefile|purge)$/;
 const COPY = /^(?:cp|mv|sync|rsync|copy|move|copyto|moveto)$/;
 
 // Returns the objects and prefixes a command would write or delete.
-export function storageTargets({ name, args }) {
+export function storageTargets({ name, args, host }) {
   if (!/^(?:aws|gsutil|gcloud|s5cmd|rclone)$/.test(name)) return [];
   const value = { test: (arg) => (arg.startsWith("--") ? !SWITCH.test(arg) : !!SHORT[name]?.test(arg)) };
   const names = operands(args, value);
@@ -112,7 +112,8 @@ export function storageTargets({ name, args }) {
     const folder = contents || several || unknown || has(/^-[rR]$/) || /\/$|^\w+:\/\/[^/]+$/.test(url);
     if (!folder) return url;
     // A claim on the prefix covers a name we cannot tell. A claim on a sibling does not.
-    return url.replace(/\/?$/, "/") + (unknown || source === "-" ? "*" : basename(source));
+    const leaf = host || isUrl(source) ? posix.basename(source) : basename(source);
+    return url.replace(/\/?$/, "/") + (unknown || source === "-" ? "*" : leaf);
   }
 }
 

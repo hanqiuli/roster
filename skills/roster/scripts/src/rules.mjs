@@ -1,9 +1,9 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { inert } from "./board.mjs";
 import { normKey } from "./claims.mjs";
 import { repoRoot } from "./presence.mjs";
-import { simpleCommands, visitCommands } from "./shell.mjs";
+import { executable, simpleCommands, visitCommands } from "./shell.mjs";
 
 const MAX_BYTES = 65_536;
 const MAX_RULES = 100;
@@ -72,7 +72,9 @@ export function loadRules(dir, profile) {
 }
 
 function matches(pattern, words) {
-  if (!words.length || (pattern[0] !== words[0] && pattern[0] !== basename(words[0]))) return false;
+  if (!words.length) return false;
+  const name = (word) => process.platform === "win32" ? word.toLowerCase().replaceAll("\\", "/") : word;
+  if (name(pattern[0]) !== name(words[0]) && name(pattern[0]) !== executable(words[0])) return false;
   const rest = pattern.at(-1) === "*";
   if (rest ? words.length < pattern.length - 1 : words.length !== pattern.length) return false;
   return pattern.every((word, i) => !i || word === "*" || word === words[i]);

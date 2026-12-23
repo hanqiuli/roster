@@ -8,6 +8,9 @@ import { registerOmp } from "../integrations/omp.mjs";
 import { commandChecks } from "../skills/roster/scripts/src/resources.mjs";
 import { hosted } from "./hosted.mjs";
 
+const work = process.platform === "win32" ? "W:\\" : "/w";
+const here = (file) => resolve(work, file);
+
 test("plain write commands name the file they change", () => {
   const files = (command) => (commandChecks(command, "/w").check ?? []).map((key) => key.slice(5));
   for (const command of [
@@ -40,9 +43,9 @@ test("plain write commands name the file they change", () => {
     "bash -c 'cd /w; rm f.txt'",
     "x=$(rm f.txt)",
   ])
-    assert.deepEqual(files(command), [resolve("/w/f.txt")], command);
-  assert.deepEqual(files("mv a.txt f.txt"), ["/w/a.txt", "/w/f.txt"].map((file) => resolve(file)));
-  assert.deepEqual(files("rm a 'b c'"), ["/w/a", "/w/b c"].map((file) => resolve(file)));
+    assert.deepEqual(files(command), [here("f.txt")], command);
+  assert.deepEqual(files("mv a.txt f.txt"), ["a.txt", "f.txt"].map(here));
+  assert.deepEqual(files("rm a 'b c'"), ["a", "b c"].map(here));
 });
 
 test("text that only looks like a write is left alone", () => {
@@ -54,6 +57,9 @@ test("text that only looks like a write is left alone", () => {
     "rm *.txt",
     'rm "$(cat list)"',
     "ls 2>/dev/null",
+    "make 2>>'/dev/stderr'",
+    "echo x | tee /dev/fd/2",
+    "cp input /dev/null",
     "make 2>&1",
     "make >&-",
     "git restore --staged f.txt",
@@ -241,14 +247,14 @@ test("this machine is one host under all of its names", async (t) => {
 test("shell comparisons inside conditional lists do not write files", () => {
   for (const text of ["if [[ z > held ]]; then cat held; fi", "[[ a == b && z > held ]]", "while [[ z > held ]]; do break; done"])
     assert.deepEqual(commandChecks(text, "/w"), {}, text);
-  const out = "file:" + resolve("/w/log");
+  const out = "file:" + here("log");
   assert.deepEqual(commandChecks("[[ z > held ]] > log", "/w").check, [out]);
 });
 
 test("looking up a command does not execute it", () => {
   for (const command of ["command -v rm held", "command -V tee held", "command -pv rm held"])
     assert.deepEqual(commandChecks(command, "/w"), {}, command);
-  assert.deepEqual(commandChecks("command -p rm held", "/w").check, ["file:" + resolve("/w/held")]);
+  assert.deepEqual(commandChecks("command -p rm held", "/w").check, ["file:" + here("held")]);
 });
 
 test("reading the environment and shell constants do not take a port or gpu", () => {
@@ -270,8 +276,8 @@ test("bucket api options also accept an equals sign", () => {
 });
 
 test("git removal and moves check both paths without blocking index-only work", () => {
-  const old = "file:" + resolve("/w/old");
-  const next = "file:" + resolve("/w/next");
+  const old = "file:" + here("old");
+  const next = "file:" + here("next");
   assert.deepEqual(commandChecks("git rm -- old", "/w").check, [old]);
   assert.deepEqual(commandChecks("git mv old next", "/w").check, [old, next]);
   for (const command of ["git rm --cached old", "git rm -n old", "git mv --dry-run old next"])
@@ -281,7 +287,7 @@ test("git removal and moves check both paths without blocking index-only work", 
 test("wrapper directory options affect the command but leave shell redirects alone", () => {
   for (const prefix of ["env -C sub", "sudo -D sub", "env --chdir=sub", "sudo --chdir sub"]) {
     const { check } = commandChecks(prefix + " rm held > log", "/w");
-    assert.deepEqual(check, ["file:" + resolve("/w/log"), "file:" + resolve("/w/sub/held")], prefix);
+    assert.deepEqual(check, ["file:" + here("log"), "file:" + here("sub/held")], prefix);
   }
 });
 
@@ -293,7 +299,7 @@ test("advisory bucket hints cannot crowd out a file check", async (t) => {
 });
 
 test("a background directory change or a pipeline cannot move the next command", () => {
-  const path = "file:" + resolve("/w/held");
+  const path = "file:" + here("held");
   for (const command of ["cd sub | cat; rm held", "cd sub & rm held", "true | cd sub; rm held", "cd sub && rm x & rm held"])
     assert.equal(commandChecks(command, "/w").check?.at(-1), path, command);
 });

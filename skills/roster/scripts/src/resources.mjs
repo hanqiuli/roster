@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { localPath } from "./paths.mjs";
 import { visitCommands } from "./shell.mjs";
 import { writeTargets } from "./targets.mjs";
 import { machineTargets, storageTargets } from "./uses.mjs";
@@ -31,11 +31,12 @@ export function isWriteTool(tool, input) {
 
 export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
   tool = String(tool).replace(/^functions\./, "");
+  if (cwd) cwd = localPath(cwd);
   if (MCP_FILE_TOOL.test(tool)) {
     // The server may act on another machine or repository, so a relative path names nothing here.
     return [input?.path, input?.file_path, input?.source, input?.destination]
       .filter((file) => typeof file === "string" && isAbsolute(file) && !file.includes("\0"))
-      .map((file) => resolve(file));
+      .map((file) => resolve(cwd || "/", localPath(file)));
   }
   if (!isWriteTool(tool, input)) return [];
   input ??= {};
@@ -53,8 +54,8 @@ export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
         return invalid();
       }
     } else if (file.includes("://")) return invalid();
-    if (file === "~" || file.startsWith("~/")) file = join(homedir(), file.slice(1));
-    if (isAbsolute(file)) paths.add(resolve(file));
+    file = localPath(file);
+    if (isAbsolute(file)) paths.add(resolve(cwd || "/", file));
     else if (file && cwd && isAbsolute(cwd)) paths.add(resolve(cwd, file));
     else invalid();
   }
@@ -159,7 +160,8 @@ export function shellCall(tool, input, cwd) {
   const command = literal(input?.command ?? input?.cmd ?? input?.CommandLine ?? input);
   const base = [input?.Cwd, input?.cwd, input?.workdir].find((dir) => typeof dir === "string" && dir);
   const background = input?.run_in_background === true || input?.async === true;
-  return { command, dir: base ? resolve(cwd ?? "/", base) : cwd, background };
+  const dir = cwd && localPath(cwd);
+  return { command, dir: base ? resolve(dir || "/", localPath(base)) : dir, background };
 }
 
 export function toolResources(tool, input, cwd, options) {
