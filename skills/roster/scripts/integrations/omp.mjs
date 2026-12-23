@@ -78,6 +78,7 @@ async function deliverMail(pi, peer, signal) {
 
 export function registerOmp(pi, client, { interactive = process.stdout.isTTY === true } = {}) {
   let current;
+  let child;
   const log = (error) => pi.logger?.warn?.("roster: " + error.message);
 
   async function close() {
@@ -105,8 +106,10 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
             .split(/[\\/]/)
             .some((s) => CHILD_DIR.test(s))
         : ctx.hasUI === false)
-    )
+    ) {
+      child = { cwd: ctx.cwd || process.cwd(), warnings: new Map() };
       return;
+    }
     const cwd = ctx.cwd || process.cwd();
     const push = interactive && !!pi.sendMessage;
     const stop = new AbortController();
@@ -211,19 +214,29 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
     else await syncName().catch(log);
   });
 
+  // A subagent runs in the parent's process, which exports its session name.
+  // Check edits under that name. Registering is left to the parent.
+  function inherited() {
+    const post = async (route, ...rest) => {
+      if (route === "/hello") throw new Error("The parent session has ended");
+      return client.post(route, ...rest);
+    };
+    return participant({ post }, undefined, () => ({}), undefined, process.env.ROSTER_SESSION);
+  }
+
   pi.on("tool_call", async (event) => {
-    if (!current) return;
-    const { peer, cwd, warnings } = current;
+    if (!current && !(child && process.env.ROSTER_SESSION)) return;
+    const { peer = inherited(), cwd, warnings } = current ?? child;
     const result = await peer.guard(event.toolName, event.input, event.cwd || cwd);
     if (result.denial) return { block: true, reason: "roster: " + result.denial };
     if (result.warnings?.length && event.toolCallId) warnings.set(event.toolCallId, result.warnings);
   });
 
   pi.on("tool_result", async (event) => {
-    if (!current) return;
-    const { peer, warnings } = current;
-    if (event.toolName === "hub") return bridgeHub(event, peer).catch(log);
-    if (event.toolName === "todo" && !event.isError) {
+    if (!current && !child) return;
+    const { peer, warnings } = current ?? child;
+    if (peer && event.toolName === "hub") return bridgeHub(event, peer).catch(log);
+    if (peer && event.toolName === "todo" && !event.isError) {
       const task = focus(event.details);
       if (task !== undefined) await peer.post("/beat", { focus: task }).catch(log);
     }
