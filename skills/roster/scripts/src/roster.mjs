@@ -349,7 +349,7 @@ export function checkSession(route, input) {
         : null);
   if (!actor) return false;
   const s = state.sessions[actor];
-  if (!s || (input.hsid && s.hsid !== input.hsid)) return false;
+  if (!s || (input.hsid != null && s.hsid !== input.hsid)) return false;
   if (!isLive(actor)) return route === "POST /leave";
   s.lastBeat = Date.now();
   s.status = "active";
@@ -576,7 +576,9 @@ export const routes = {
     const pid = b.pid ? Number(b.pid) : null;
     const tmux = normTmux(b.tmux);
     const team = b.team ? String(b.team).trim() : "";
+    if (b.owner != null && harness !== "job") return { code: 400, error: "Only job sessions may set owner" };
     if (!s) {
+      if (b.session?.toLowerCase() === "roster") return { code: 400, error: "Session name 'roster' is reserved" };
       const id = b.session || registry.allocate(`${harness}:${hsid || b.cwd || ""}`, b.hint);
       if (state.sessions[id]) return { code: 409, error: "Session name already registered" };
       s = {
@@ -594,7 +596,7 @@ export const routes = {
         joined: Date.now(),
         lastBeat: Date.now(),
         sfile: b.sfile || "",
-        ...(isLive(b.owner) && { owner: state.sessions[b.owner].owner ?? b.owner }),
+        ...(harness === "job" && isLive(b.owner) && { owner: state.sessions[b.owner].owner ?? b.owner }),
         tmux,
         busy: b.busy !== undefined ? !!b.busy : false,
         lastWake: 0,

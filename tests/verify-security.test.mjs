@@ -185,3 +185,20 @@ test("daemon returns 413 and closes connection on oversized chunked body", async
   assert.equal(reply.connection, "close");
   assert.equal((await s.request("/healthz")).ok, true);
 });
+
+test("non-job sessions cannot claim an owner, reserve the roster name, or bypass hsid with empty string", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  await s.start();
+
+  await s.request("/hello", { session: "alice", harness: "claude", hsid: "a1", mode: "quiet" });
+  await s.request("/claim", { session: "alice", key: "file:/project/secret.js" });
+
+  await s.request("/hello", { session: "bob", harness: "claude", hsid: "b1", owner: "alice", mode: "quiet" }, 400);
+  await s.request("/hello", { session: "roster", harness: "test", hsid: "r1", mode: "quiet" }, 400);
+  await s.request("/hello", { session: "ROSTER", harness: "test", hsid: "r2", mode: "quiet" }, 400);
+  const hinted = await s.request("/hello", { harness: "test", hsid: "r3", hint: "roster", mode: "quiet" });
+  assert.notEqual(hinted.session, "roster");
+
+  await s.request("/beat", { session: "alice", hsid: "" }, 404);
+});
