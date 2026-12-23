@@ -284,3 +284,10 @@ test("wrapper directory options affect the command but leave shell redirects alo
     assert.deepEqual(check, ["file:" + resolve("/w/log"), "file:" + resolve("/w/sub/held")], prefix);
   }
 });
+
+test("advisory bucket hints cannot crowd out a file check", async (t) => {
+  const { denial, hold, cwd } = await hosted(t);
+  await hold("file:" + join(cwd, "held"));
+  const urls = Array.from({ length: 257 }, (_, i) => "s3://bucket/x" + i);
+  assert.match(await denial("echo " + urls.join(" ") + " > held"), /claimed by peer/);
+});

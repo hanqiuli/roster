@@ -166,5 +166,6 @@ export function toolResources(tool, input, cwd, options) {
   const files = pathsInToolInput(tool, input, cwd, options).map((file) => "file:" + file);
   const call = shellCall(tool, input, cwd);
   if (!call) return { files, keys: [] };
-  return { files, keys: resourcesInCommand(call.command), ...commandChecks(call.command, call.dir) };
+  const keys = resourcesInCommand(call.command).filter((key) => key.length <= 8192).slice(0, 256);
+  return { files, keys, ...commandChecks(call.command, call.dir) };
 }
