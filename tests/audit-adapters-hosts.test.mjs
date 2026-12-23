@@ -79,3 +79,21 @@ test("Antigravity repeats an unaccepted dispatch once per turn, not on the next 
   }
   assert.deepEqual(shown, [true, false, false, true, false, false]);
 });
+
+test("warnings from parallel Antigravity tool calls all reach the next model call", async (t) => {
+  const { box, client } = await hosted(t);
+  const event = async (hookEventName, details) => {
+    const replies = [];
+    const payload = { hookEventName, conversationId: "c", cwd: box.dir, ...details };
+    await runAntigravity(payload, client, (reply) => replies.push(reply));
+    return JSON.stringify(replies);
+  };
+  await event("SessionStart");
+  const hosts = ["one", "two", "three", "four"];
+  for (const host of hosts) await box.request("/touch", { session: "peer", keys: ["pod:" + host] });
+  const call = (host) => ({ toolCall: { name: "run_command", args: { CommandLine: "ssh " + host + " ls" } } });
+  await Promise.all(hosts.map((host) => event("PreToolUse", call(host))));
+  const next = await event("PreInvocation", { invocationNum: 1 });
+  assert.deepEqual(hosts.filter((host) => next.includes(host)), hosts);
+  assert.equal((await event("PreInvocation", { invocationNum: 2 })).includes("one"), false);
+});

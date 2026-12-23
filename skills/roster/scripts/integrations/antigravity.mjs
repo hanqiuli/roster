@@ -3,7 +3,16 @@ import { existsSync, readFileSync, openSync, readSync, closeSync, realpathSync }
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/client.mjs";
-import { loadHookState, saveHookState, removeHookState, harnessPid, tmuxInfo } from "../src/hooks.mjs";
+import {
+  addWarnings,
+  clearWarnings,
+  harnessPid,
+  loadHookState,
+  loadWarnings,
+  removeHookState,
+  saveHookState,
+  tmuxInfo,
+} from "../src/hooks.mjs";
 import { isWriteTool } from "../src/resources.mjs";
 import { participant } from "./session.mjs";
 
@@ -77,10 +86,12 @@ export async function runAntigravity(payload, client, emit) {
     const mail = await peer
       .get("/mail", { queuedOnly: !start && payload.invocationNum > 0 ? 1 : 0 })
       .catch(() => ({}));
-    const warnings = state.pendingWarn?.length ? "roster: " + state.pendingWarn.join(" | ") : "";
+    const pending = loadWarnings(client.dir, "agy", id);
+    const warnings = pending.length ? "roster: " + pending.join(" | ") : "";
     const text = [brief.text, warnings, mail.text].filter(Boolean).join("\n");
     await emit(text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});
-    save({ seq: brief.seq, pendingWarn: [] });
+    save({ seq: brief.seq });
+    clearWarnings(client.dir, "agy", id);
     if (mail.text) await peer.ack(mail);
     return;
   }
@@ -88,7 +99,7 @@ export async function runAntigravity(payload, client, emit) {
   if (event === "PreToolUse") {
     const { denial, warnings } = await peer.guard(name, args, cwd);
     if (denial) return emit({ decision: "deny", reason: "roster: " + denial });
-    if (warnings?.length) save({ pendingWarn: [...(state.pendingWarn ?? []), ...warnings].slice(-8) });
+    if (warnings?.length) addWarnings(client.dir, "agy", id, warnings);
     return emit({ decision: "allow" });
   }
 

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { participant } from "../integrations/session.mjs";
 import { createClient } from "./client.mjs";
@@ -33,7 +33,27 @@ export function saveHookState(dir, harness, sid, patch) {
   renameSync(tmp, file);
 }
 
+// Parallel tool hooks share one session, so each appends a line instead of rewriting the state.
+export function addWarnings(dir, harness, sid, warnings) {
+  const lines = warnings.map((warning) => JSON.stringify(warning) + "\n").join("");
+  appendFileSync(hookPath(dir, harness, sid) + ".warn", lines, { mode: 0o600 });
+}
+
+export function loadWarnings(dir, harness, sid) {
+  try {
+    const lines = readFileSync(hookPath(dir, harness, sid) + ".warn", "utf8").trim().split("\n");
+    return lines.slice(-8).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+export function clearWarnings(dir, harness, sid) {
+  rmSync(hookPath(dir, harness, sid) + ".warn", { force: true });
+}
+
 export function removeHookState(dir, harness, sid) {
+  clearWarnings(dir, harness, sid);
   try {
     unlinkSync(hookPath(dir, harness, sid));
   } catch (error) {
