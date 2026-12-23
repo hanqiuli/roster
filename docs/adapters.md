@@ -47,6 +47,11 @@ at stop for pending work. Codex hosts with a turn notification command can
 run `roster hook --harness codex-notify` with the notification JSON as a
 final argument to report an idle turn.
 
+When upgrading from 1.2.0, restart the daemon with the updated CLI and
+regenerate the hook configuration. Older daemons ignore command checks
+and rules. New hooks warn in that case, or deny recognized writes in
+strict mode. Old hooks still check edits but send no command checks.
+
 Set `ROSTER_CONTEXT_FILE` to an absolute path to include a short local
 instruction file on start and when it changes. Files over 16 KiB are
 ignored. This text enters the agent's context. Keep credentials out of it.

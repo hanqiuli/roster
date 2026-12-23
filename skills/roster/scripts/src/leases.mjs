@@ -466,7 +466,7 @@ export function createLeases({
       warn.push(...keep(session, lasting, note));
       for (const tree of trees.map(normKey).filter(Boolean)) warn.push(...rewrites(session, tree));
       const claims = edits.map((file) => acquire(session, file, { quiet: true, note: "editing" }));
-      return { granted: true, claims, warn };
+      return { granted: true, claims, warn, commandChecks: true };
     },
 
     "POST /release"(b) {

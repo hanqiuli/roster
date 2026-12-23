@@ -419,3 +419,20 @@ test("a failed mail acknowledgment cannot undo a printed tool decision", async (
   await runHook("claude", event, client, (reply) => replies.push(reply));
   assert.deepEqual(replies, [{ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "pending" } }]);
 });
+
+test("hooks report a daemon that ignored the command check", async (t) => {
+  const box = profile(t);
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  const post = async () => ({ granted: true, claims: [], warn: [] });
+  const peer = participant({ dir: box.dir, post }, "thread", null, null, "worker");
+  const check = () => peer.guard("Bash", { command: "echo ok > output" }, box.dir);
+  process.env.ROSTER_STRICT = "0";
+  assert.match((await check()).warnings.join(" "), /restart the daemon/i);
+  assert.deepEqual(await peer.guard("Bash", { command: "ls" }, box.dir), {});
+  process.env.ROSTER_STRICT = "1";
+  assert.match((await check()).denial, /restart the daemon/i);
+});

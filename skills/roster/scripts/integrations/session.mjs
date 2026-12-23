@@ -100,6 +100,8 @@ export function participant(client, hsid, describe, joined, session, signal) {
       result = await post("/guard", wanted);
       if (result?.granted !== true || !Array.isArray(result.warn) || !result.warn.every((w) => typeof w === "string"))
         return unavailable();
+      if ((needs.length || wanted.check?.length || wanted.trees?.length) && result.commandChecks !== true)
+        return unavailable("Roster did not check this command. Restart the daemon with the updated CLI.");
       return { warnings: result.warn };
     } catch (error) {
       noteTimeout(error);

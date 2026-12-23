@@ -222,7 +222,7 @@ export interface PostRoutes {
       call?: string;
       note?: string;
     },
-    { granted: true; warn: string[]; claims: Grant[] },
+    { granted: true; warn: string[]; claims: Grant[]; commandChecks?: true },
   ];
   "/touch": [Actor & ({ keys: string[] } | { key: string }), OK & { warn: string[] }];
   "/release": [
