@@ -92,6 +92,14 @@ async function awaitLaunch(startup, signal) {
   }
 }
 
+function validClaim(value, status) {
+  if (status === 202) return value?.granted === false && Number.isInteger(value.place) && value.place > 0;
+  if (status !== 200 || value?.granted !== true) return false;
+  const grants = value.claims ?? [value];
+  return Array.isArray(grants) && grants.length > 0 && grants.every((g) =>
+    g?.granted === true && typeof g.key === "string" && g.key && Number.isSafeInteger(g.epoch) && g.epoch > 0);
+}
+
 function exchange(d, method, route, data, signal) {
   const url = new URL(route, "http://127.0.0.1");
   if (method === "GET") {
@@ -125,9 +133,13 @@ function exchange(d, method, route, data, signal) {
               reject(
                 new RosterError(value.error || value.advice || "HTTP " + res.statusCode, res.statusCode, value),
               );
+            } else if (route === "/claim" && !validClaim(value, res.statusCode)) {
+              reject(new RosterError("Invalid claim reply from the daemon", res.statusCode));
             } else resolve(value);
           } catch (error) {
-            reject(error);
+            reject(route === "/claim" && error instanceof SyntaxError
+              ? new RosterError("Invalid claim reply from the daemon", res.statusCode)
+              : error);
           }
         });
       },

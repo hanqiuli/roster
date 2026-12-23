@@ -43,3 +43,25 @@ test("requests and the access token never go through a proxy", async (t) => {
   assert.deepEqual(seen, []);
   assert.deepEqual(JSON.parse(out).sessions, []);
 });
+
+test("a malformed claim reply cannot start a job or spin a waiting client", async (t) => {
+  const box = sandbox();
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(reply);
+  });
+  t.after(async () => {
+    server.close();
+    await box.close();
+  });
+  let reply;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const pointer = { port: server.address().port, token: "a".repeat(64) };
+  writeFileSync(join(box.dir, "daemon.json"), JSON.stringify(pointer));
+  const client = createClient({ dir: box.dir, autoStart: false });
+  for (reply of ["{}", "null", '{"granted":"false"}', '{"granted":true}', "{"]) {
+    const claim = client.post("/claim", { session: "worker", key: "task:run" });
+    await assert.rejects(claim, /Invalid claim reply/);
+  }
+});
