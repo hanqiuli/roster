@@ -21,6 +21,7 @@ let stopping = false;
 let panel;
 const immediate = new Set([
   "POST /hello",
+  "POST /hello/batch",
   "POST /join",
   "POST /leave",
   "POST /post",

@@ -4,14 +4,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, RosterError } from "./src/client.mjs";
 
-export async function handoff() {
+async function register(post, agents) {
+  if (agents === 2) {
+    const editor = await post("/hello", { harness: "editor", hsid: "window-1", pid: process.pid });
+    const tester = await post("/hello", { harness: "ci", hsid: "job-2", pid: process.pid });
+    return [editor.session, tester.session];
+  }
+  const hsids = Array.from({ length: agents }, (_, i) => "worker-" + i);
+  const { workers } = await post("/hello/batch", { harness: "demo", team: "build", hsids });
+  return workers.map((w) => w.session);
+}
+
+export async function handoff(agents = 2) {
   const dir = await mkdtemp(join(tmpdir(), "roster-demo-"));
   const { post, get } = createClient({ dir });
   const key = "build:ui/release";
 
   try {
-    const editor = (await post("/hello", { harness: "editor", hsid: "window-1", pid: process.pid })).session;
-    const tester = (await post("/hello", { harness: "ci", hsid: "job-2", pid: process.pid })).session;
+    const names = await register(post, agents);
+    const unique = new Set(names).size;
+    assert.equal(unique, agents);
+    const editor = names[0];
+    const tester = names.at(-1);
     const claim = await post("/claim", { session: editor, key: "build:ui" });
     await assert.rejects(
       post("/claim", { session: tester, key }),
@@ -37,7 +51,7 @@ export async function handoff() {
     const { messages } = await get("/mail", { session: editor });
     assert.equal(messages[0].dispatchId, id);
     assert.match(messages[0].body, /Verified the handoff/);
-    return { ok: true, editor, tester, key, dispatch: id, result: messages[0].body };
+    return { ok: true, agents, unique, editor, tester, key, dispatch: id, result: messages[0].body };
   } finally {
     try {
       await createClient({ dir, autoStart: false }).post("/shutdown");
@@ -47,6 +61,8 @@ export async function handoff() {
   }
 }
 
-export function summary({ editor, tester, result }) {
-  return [editor + " holds the UI build", tester + " waits for the editor", result].join("\n");
+export function summary({ agents, unique, editor, tester, result }) {
+  const lines = [editor + " holds the UI build", tester + " waits for the editor", result];
+  if (agents > 2) lines.unshift(unique + " distinct usernames for " + agents + " simulated agents");
+  return lines.join("\n");
 }

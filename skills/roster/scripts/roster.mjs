@@ -9,7 +9,7 @@ import { createClient, RosterError } from "./src/client.mjs";
 const usage = [
   "roster <command> [--session ID] [--dir DIR] [--json]",
   "",
-  "  demo                             Try a handoff in a disposable profile",
+  "  demo [--agents N]                Test a handoff with 2 to 10000 temporary sessions",
   "  hello [--session ID | --hint NAME] [--harness NAME] [--hsid ID] [--task TEXT] [--pid PID | --manual]",
   "  join --task TEXT                  Register a manual session",
   "  beat [--task TEXT] [--focus TEXT] Update your presence",
@@ -42,7 +42,7 @@ const options = {};
 for (const key of (
   "dir session harness hsid task focus pid cwd hint team sfile after mode ttl epoch note user with " +
   "to topic kind body body-file content content-file ref title channel post hop provenance id result status limit " +
-  "since k score uuid wait seq"
+  "since k score uuid wait seq agents"
 ).split(" "))
   options[key] = { type: "string" };
 for (const key of ["key", "tag"]) options[key] = { type: "string", multiple: true };
@@ -57,6 +57,7 @@ options.version.short = "v";
 const messageOptions = "body body-file content content-file";
 const registration = "harness hsid task pid manual cwd hint team sfile mode terse after no-mail";
 const allowed = {
+  demo: "agents",
   hello: registration,
   join: registration + " focus rejoin",
   beat: "task focus mode after no-mail",
@@ -209,7 +210,9 @@ async function main() {
   validateArgs(f, positionals, tokens);
   if (command === "demo") {
     const { handoff, summary } = await import("./demo.mjs");
-    const result = await handoff();
+    const agents = number("agents", f.agents, 2) ?? 2;
+    if (!Number.isInteger(agents) || agents > 10000) throw new TypeError("Expected 2 to 10000 agents");
+    const result = await handoff(agents);
     return f.json ? result : summary(result);
   }
   if (command === "daemon") return daemon(sub || "status", f.dir);
@@ -344,11 +347,13 @@ async function main() {
     case "whoami": {
       const r = await get("/whoami", { session });
       if (f.json) return r;
+      const peers = r.peers.slice(0, 16);
+      if (r.peers.length > peers.length) peers.push("+" + (r.peers.length - peers.length) + " more");
       return [
         r.id + "  " + r.harness + "  " + r.status,
         r.focus || r.task,
         "Claims  " + (r.claims.join(", ") || "none"),
-        "Peers   " + (r.peers.join(", ") || "none"),
+        "Peers   " + (peers.join(", ") || "none"),
       ]
         .filter(Boolean)
         .join("\n");

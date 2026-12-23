@@ -180,6 +180,10 @@ export interface GetRoutes {
 
 export interface PostRoutes {
   "/hello": [Hello, Brief & { session: string }];
+  "/hello/batch": [
+    { harness: string; team: string; hsids: string[] },
+    { workers: { hsid: string; session: string }[] },
+  ];
   "/join": [Hello & { task: string; focus?: string; rejoin?: boolean }, Brief & { session: string }];
   "/beat": [Actor & Mode & { pid?: number; focus?: string; task?: string; busy?: boolean }, Brief & OK];
   "/idle": [Actor & { checkMail?: boolean }, OK & Omit<Mail, "text"> & { text?: string; busy: boolean }];

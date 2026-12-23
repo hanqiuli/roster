@@ -1,6 +1,7 @@
 import path from "node:path";
 import { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot } from "./presence.mjs";
-import { createNameAllocator } from "./names.mjs";
+import { peerSummary } from "./peers.mjs";
+import { createRegistry } from "./registry.mjs";
 import { age, formatBoard } from "./board.mjs";
 import { createForums } from "./forums.mjs";
 import { createLeases } from "./leases.mjs";
@@ -11,7 +12,7 @@ import { state, save, commit, storageFailure, markClaim } from "./state.mjs";
 export { commit, storageFailure };
 export const sequence = () => state.seq;
 const DIR = process.env.ROSTER_DIR;
-const allocId = createNameAllocator(DIR, state.sessions);
+const registry = createRegistry(DIR, state.sessions);
 const IDLE_MS = setting("IDLE_MS", 10 * 60_000);
 const ORPHAN_TTL_MS = setting("ORPHAN_TTL_MS", 30 * 60_000);
 const TOUCH_TTL_MS = setting("TOUCH_TTL_MS", 60 * 60_000);
@@ -275,7 +276,7 @@ function sweep() {
   for (const s of Object.values(state.sessions)) {
     if ((s.status === "gone" || s.status === "left") && now - (s.ended || s.lastBeat) > FORGET_MS) {
       if (Object.values(state.dispatches).some((d) => d.to === s.id || d.from === s.id)) continue;
-      delete state.sessions[s.id];
+      registry.forget(s);
       delete state.mail[s.id];
       delete state.forumCursors[s.id];
       for (const [key, readers] of Object.entries(state.forumReaders)) {
@@ -304,13 +305,9 @@ export function drain() {
 sweep();
 scanOmp(state);
 
-function findByHarness(harness, hsid) {
-  if (!hsid) return null;
-  return Object.values(state.sessions).find((s) => s.hsid === hsid && s.harness === harness) || null;
-}
-
 const openRoutes = new Set([
   "POST /hello",
+  "POST /hello/batch",
   "POST /join",
   "POST /scan",
   "POST /sweep",
@@ -343,19 +340,11 @@ export function checkSession(route, input) {
 function brief(id, after, mode, terse, withMail = true) {
   const me = state.sessions[id];
   if (!me || mode === "quiet") return { text: "", seq: state.seq, notable: false };
-  const allLive = Object.values(state.sessions).filter(
-    (s) => s.id !== id && (s.status === "active" || s.status === "idle"),
-  );
-  const peers = me.team ? allLive.filter((s) => s.team === me.team) : allLive.filter((s) => !s.team);
-  const teamCounts = Object.create(null);
-  if (!me.team) {
-    for (const s of allLive) if (s.team) teamCounts[s.team] = (teamCounts[s.team] || 0) + 1;
-  }
+  const peers = mode === "start" ? peerSummary(state.sessions, me, terse) : null;
   const news = broadcastsFor(id, after).filter((e) => e.kind !== "focus" && e.kind !== "joined");
   const waiting = withMail ? unread(id) : [];
   const direct = waiting.slice(0, terse ? 5 : MAIL_BATCH); // oldest first; the rest stay unread
   const dispatches = withMail ? pendingDispatches(id).slice(0, 6) : [];
-  const sameRepo = peers.filter((p) => p.repo && p.repo === me.repo);
   const unreadForums = mode === "start" ? forumUnreadSummary(id, me.repo) : [];
   const L = [];
   const done = (text) => {
@@ -364,14 +353,14 @@ function brief(id, after, mode, terse, withMail = true) {
       text,
       seq: state.seq,
       session: me.id,
-      notable: !!text && (peers.length > 0 || news.length > 0 || direct.length > 0 || dispatches.length > 0),
+      notable: !!text && (peers?.count > 0 || news.length > 0 || direct.length > 0 || dispatches.length > 0),
     };
   };
 
   if (terse) {
-    if (mode === "start" && peers.length)
+    if (peers?.count)
       L.push(
-        `roster you=${me.id} peers=${peers.map((p) => `${p.id}${p.focus ? `(${p.focus})` : ""}`).join(", ")}. Use roster claim before editing shared resources.`,
+        `roster you=${me.id} peers=${peers.shown.map((p) => p.id + (p.focus ? "(" + p.focus.slice(0, 64) + ")" : "")).join(", ")}${peers.omitted ? ", +" + peers.omitted + " more" : ""}. Use roster claim before editing shared resources.`,
       );
     for (const d of dispatches)
       L.push(`roster dispatch ${d.id} from ${d.from}: ${d.title}. ${preview(d, id, 300)}`);
@@ -386,19 +375,22 @@ function brief(id, after, mode, terse, withMail = true) {
     L.push(
       `your-username: ${me.id}${me.repo ? ` (repo ${path.basename(me.repo)})` : ""}${me.team ? ` [team:${me.team}]` : ""}. Pass this name with --session.`,
     );
-    L.push(`live-peers: ${peers.length}`);
-    for (const p of peers) {
+    L.push(`live-peers: ${peers.count}`);
+    for (const p of peers.shown) {
       const cl = claimsOf(p.id);
       L.push(
-        `- ${p.id} [${p.harness}]${p.repo ? ` repo=${path.basename(p.repo)}` : ""} ${p.status}${p.task ? ` task="${p.task}"` : ""}${p.focus ? ` now="${p.focus}"` : ""}${cl.length ? ` holds=${cl.slice(0, 6).join(",")}` : ""}`,
+        `- ${p.id} [${p.harness}]${p.repo ? ` repo=${path.basename(p.repo)}` : ""} ${p.status}${p.task ? ` task="${p.task}"` : ""}${p.focus ? ` now="${p.focus}"` : ""}${cl.length ? ` holds=${cl.slice(0, 6).join(",")}` : ""}`.slice(
+          0,
+          320,
+        ),
       );
     }
-    const tEntries = Object.entries(teamCounts);
-    if (tEntries.length) L.push(`active-teams: ${tEntries.map(([t, n]) => `${t}(${n})`).join(", ")}`);
-    if (sameRepo.length) L.push(`same-repo-peers: ${sameRepo.map((p) => p.id).join(", ")}`);
+    if (peers.omitted) L.push(`${peers.omitted} more peers. Run roster peers for the full list.`);
+    if (peers.teams) L.push(`active-teams: ${peers.teams}`);
+    if (peers.repo) L.push(`same-repo-peers: ${peers.repo}`);
     if (unreadForums.length)
       L.push(`unread-forums: ${unreadForums.join(" | ")}. Use roster forum list to see titles.`);
-    if (peers.length)
+    if (peers.count)
       L.push("Claim before editing with roster claim --session " + me.id + " --key file:/absolute/path");
   }
   if (news.length) {
@@ -534,17 +526,18 @@ const {
 export const routes = {
   ...forumRoutes,
   ...leaseRoutes,
-  "POST /hello": async (b) => {
+  "POST /hello/batch": (b) => registry.batch(b, routes["POST /hello"]),
+  "POST /hello": (b) => {
     const harness = b.harness || "unknown";
     const hsid = b.hsid || b.session || null;
-    let s = findByHarness(harness, hsid);
+    let s = registry.find(harness, hsid);
     if (s && b.session && s.id !== b.session)
       return { code: 409, error: "Conversation already has a different session" };
     const pid = b.pid ? Number(b.pid) : null;
     const tmux = normTmux(b.tmux);
     const team = b.team ? String(b.team).trim() : "";
     if (!s) {
-      const id = b.session || allocId(`${harness}:${hsid || b.cwd || ""}`, b.hint);
+      const id = b.session || registry.allocate(`${harness}:${hsid || b.cwd || ""}`, b.hint);
       if (state.sessions[id]) return { code: 409, error: "Session name already registered" };
       s = {
         id,
@@ -566,7 +559,7 @@ export const routes = {
         lastWake: 0,
         wakeBackoff: 0,
       };
-      state.sessions[id] = s;
+      registry.register(s);
       if (harness === "agy" && tmux && !team) {
         for (const other of Object.values(state.sessions)) {
           if (
@@ -654,7 +647,7 @@ export const routes = {
   "POST /join": async (b) => {
     if (!b.task?.trim()) return { code: 400, error: "Missing task" };
     const id = b.session;
-    const existing = findByHarness(b.harness || "unknown", b.hsid || id);
+    const existing = registry.find(b.harness || "unknown", b.hsid || id);
     if (!b.rejoin && ((id && isLive(id)) || (existing && isLive(existing.id))))
       return { code: 409, error: "Session already active" };
     const r = await routes["POST /hello"]({ ...b, manual: b.manual ?? !b.pid, hsid: b.hsid || id });

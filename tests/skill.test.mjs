@@ -26,6 +26,14 @@ test("the skill runs on its own from a path with spaces and the demo leaves the 
   assert.match(report.editor, /^[a-z]+[0-9]*$/);
   assert.match(report.tester, /^[a-z]+[0-9]*$/);
   assert.notEqual(report.editor, report.tester);
+  const many = JSON.parse(await s.cli("demo", "--agents", "10000", "--json"));
+  assert.equal(many.agents, 10000);
+  assert.equal(many.unique, 10000);
+  assert.match(many.tester, /^[a-z]+-[a-z]+$/);
+  assert.match(many.result, /Verified the handoff/);
+  for (const count of ["0", "1", "2.5", "10001", "lots"]) {
+    await assert.rejects(s.cli("demo", "--agents", count), { code: 2 });
+  }
   assert(!existsSync(join(s.dir, "daemon.json")));
   assert(!existsSync(join(s.dir, "state.json")));
   assert(!existsSync(join(skill, "node_modules")));

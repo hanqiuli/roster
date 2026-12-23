@@ -11,13 +11,20 @@ Run the bundled CLI with Node.js 22 or newer. In the commands below, replace
 directory from this file and keep the project's working directory.
 No install step or network access is required after copying the skill.
 
-- For a setup check, run `roster demo`. It tests a handoff in a temporary profile.
+- For a setup check, run `roster demo`. For a larger name test, run
+  `roster demo --agents 10000`. Both simulate a handoff in a temporary
+  profile without starting any agent processes.
 - For a status request, run `roster board`. Report only relevant activity.
 - To participate, reuse the session supplied by a Roster hook or
   `ROSTER_SESSION`. Check it with `roster whoami --session ID`.
   If no session exists, run `roster hello --manual --task "short task"`
   once and retain the returned `session`. Use that value for `ID`.
   Run `roster beat --session ID` before 30 minutes of inactivity.
+
+If a parent needs independent workers, give each worker its own stable
+`--hsid` with `hello --manual --harness worker --team TEAM --mode quiet`.
+Reusing a worker ID with the same harness resumes its existing session.
+Keep a parent-provided identity when the parent already registered the worker.
 
 Use one trusted profile on one machine. Honor any existing `ROSTER_DIR`.
 Never switch profiles to get around a conflict. Keep the profile, tokens
