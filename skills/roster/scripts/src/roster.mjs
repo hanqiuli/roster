@@ -487,7 +487,8 @@ export function panelBoard() {
 
 function board(format) {
   const liveSessions = Object.values(state.sessions).filter((s) => s.status === "active" || s.status === "idle");
-  const allDispatches = Object.values(state.dispatches).sort((a, b) => b.ts - a.ts);
+  const closed = (d) => d.status === "done" || d.status === "failed";
+  const allDispatches = Object.values(state.dispatches).sort((a, b) => closed(a) - closed(b) || b.ts - a.ts);
   const forums = listForumChannels();
   const data = {
     now: Date.now(),
