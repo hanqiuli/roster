@@ -129,12 +129,13 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     const { x, s } = index.slots(want, who);
     const mine = [...x, ...s].filter((key) => state.claims[key]?.holder === who);
     if (!mine.length) return { ok: false, error: "No matching claim held by " + who, code: 404 };
-    const slot = epoch == null ? mine[0] : mine.find((key) => state.claims[key].epoch === epoch);
-    if (!slot) return { ok: false, error: "Stale claim epoch", code: 409 };
-    const c = state.claims[slot];
-    if (autoOnly && !c.auto) return { ok: true, skipped: "explicit" };
-    remove(slot);
-    if (!c.auto)
+    const slots = epoch == null ? mine : mine.filter((key) => state.claims[key].epoch === epoch);
+    if (!slots.length) return { ok: false, error: "Stale claim epoch", code: 409 };
+    const drop = autoOnly ? slots.filter((slot) => state.claims[slot].auto) : slots;
+    if (!drop.length) return { ok: true, skipped: "explicit" };
+    const explicit = drop.some((slot) => !state.claims[slot].auto);
+    drop.forEach(remove);
+    if (explicit)
       emit({
         from: who,
         to: "*",

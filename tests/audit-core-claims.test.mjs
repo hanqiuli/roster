@@ -21,3 +21,25 @@ test("a bare absolute path names the file, so it blocks another session's edit",
   await request("/claim", { session: "first", key: "/work/app.js" });
   await request("/guard", { session: "second", files: ["file:/work/app.js"] }, 409);
 });
+
+test("one release gives up a key that was shared first and exclusive later", async (t) => {
+  const { request } = await pair(t);
+  const mine = { session: "first", key: "file:/work/app.js" };
+  const other = { ...mine, session: "second" };
+  await request("/claim", { ...mine, mode: "s" });
+  await request("/claim", mine);
+  await request("/release", mine);
+  assert.deepEqual((await request("/board")).claims, []);
+  await request("/claim", other);
+  await request("/release", other);
+
+  // Automatic cleanup drops the edit lease and keeps the explicit shared claim.
+  await request("/claim", { ...mine, mode: "s" });
+  await request("/guard", { session: "first", files: [mine.key] });
+  await request("/release", { ...mine, autoOnly: true });
+  assert.deepEqual(
+    (await request("/board")).claims.map((c) => c.mode),
+    ["s"],
+  );
+  assert.equal((await request("/release", { ...mine, autoOnly: true })).skipped, "explicit");
+});
