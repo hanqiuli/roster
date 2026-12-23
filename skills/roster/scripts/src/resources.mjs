@@ -7,7 +7,9 @@ const WRITE_TOOL =
 const SHELL_TOOL = /^(bash|shell|shell_command|local_shell|run_command|exec_command)$/i;
 const SELECTOR = /^(?:\d+(?:[-+]\d*)?(?:,\d+(?:[-+]\d*)?)*|raw|conflicts|img)$/;
 const PATCH_HEADER = /^\*\*\* (?:Add File|Delete File|Update File|Move to):[ \t]*(.+)$/gm;
-const EDIT_SECTION = /^\[([^\]\n#]+)#[0-9A-Za-z]{4}\]/gm;
+const EDIT_SECTION = /^(?:\[([^\]\n#]+)#[0-9A-Za-z]{4}\]|MV (.+)$)/gm;
+const OPEN_SECTION = /^@@:open[ \t]+(.+)$/gm;
+const PROSE_SECTION = /^# +(.+)$/gm;
 
 function withoutSelectors(file) {
   let end = file.length;
@@ -77,8 +79,19 @@ export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
         input.patch_text ??
         (patchTool ? input.command : undefined));
   if (typeof body === "string" && (!paths.size || patchTool)) {
-    const patch = patchTool && /^\*\*\* /m.test(body);
-    for (const match of body.matchAll(patch ? PATCH_HEADER : EDIT_SECTION)) add(match[1].trim(), patch);
+    const patch = (patchTool ? /^\*\*\* /m : /^\s*\*\*\* (?:Begin Patch|\w+ File:)/).test(body);
+    const prose = /^\s*# /.test(body);
+    const header = /^\s*@@:open /.test(body) ? OPEN_SECTION : prose ? PROSE_SECTION : EDIT_SECTION;
+    const text = prose ? body.replace(/^\s*\x60{3}[^]*?^\s*\x60{3}.*$/gm, "") : body;
+    for (const match of text.matchAll(patch ? PATCH_HEADER : header)) {
+      const file = (match[1] ?? match[2]).trim();
+      add(!patch && /^".+"$/.test(file) ? file.slice(1, -1) : file, patch);
+    }
+  }
+  for (const edit of Array.isArray(input.edits) ? input.edits : []) {
+    for (const key of ["path", "file_path", "filePath", "rename"]) {
+      if (typeof edit?.[key] === "string") add(edit[key], true);
+    }
   }
   if (!paths.size || (/^(move|rename)_file$/i.test(tool) && paths.size < 2)) invalid();
   return [...paths];
