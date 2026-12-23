@@ -168,6 +168,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     return;
   }
+  const frozen = Date.now() - (state.frozen ?? 0) < 30_000;
   const result = { hookEventName: event };
   const context = [];
   const start = event === "SessionStart";
@@ -196,12 +197,15 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     if (warnings?.length) context.push(...warnings);
   } else if (after) {
+    if (frozen) return;
     if (shellCall(p.tool_name)) context.push(...(await peer.endCall(p.tool_use_id, !!p.tool_response?.backgroundTaskId)));
     if (child) return;
   } else return;
 
   // A failed mail check must never block a tool.
-  const mail = child ? null : await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);
+  const ask = !child && !peer.frozen && !(frozen && event === "PreToolUse");
+  const mail = ask ? await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(peer.noteTimeout) : null;
+  if (peer.frozen) save({ frozen: Date.now() });
   if (mail?.text) context.push(mail.text);
   if (!context.length) return;
   if (context.length) result.additionalContext = context.join("\n");

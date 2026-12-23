@@ -1,3 +1,6 @@
+import { createClient } from "../skills/roster/scripts/src/client.mjs";
+import { hosted } from "./hosted.mjs";
+import { runHook } from "../skills/roster/scripts/src/hooks.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -115,4 +118,30 @@ test("an invalid snapshot blocks delivery of unconfirmed dispatches", async (t) 
   renameSync(file + ".backup", file);
   await s.start();
   assert.deepEqual((await s.request("/dispatches")).dispatches, []);
+});
+
+test("a frozen daemon costs a hook one timeout, and the next hooks only their check", { skip: process.platform === "win32" }, async (t) => {
+  const { box, cwd, hook } = await hosted(t);
+  await hook("SessionStart");
+  const client = createClient({ dir: box.dir, autoStart: false, timeout: 150 });
+  const asked = [];
+  const counted = Object.fromEntries(
+    ["get", "post"].map((m) => [m, (route, ...rest) => (asked.push(route), client[m](route, ...rest))]),
+  );
+  const run = async (event, tool_name, tool_input) => {
+    asked.length = 0;
+    const payload = { hook_event_name: event, session_id: "claude-thread", cwd, tool_name, tool_input, tool_use_id: "t" };
+    await runHook("claude", payload, { ...client, ...counted }, () => {});
+    return [...asked];
+  };
+  const { pid } = box.pointer();
+  process.kill(pid, "SIGSTOP");
+  try {
+    assert.deepEqual(await run("PreToolUse", "Write", { file_path: "a" }), ["/guard"]);
+    assert.deepEqual(await run("PostToolUse", "Bash", { command: "ls" }), []);
+    assert.deepEqual(await run("PreToolUse", "Bash", { command: "ls" }), []);
+    assert.deepEqual(await run("PreToolUse", "Write", { file_path: "a" }), ["/guard"]);
+  } finally {
+    process.kill(pid, "SIGCONT");
+  }
 });

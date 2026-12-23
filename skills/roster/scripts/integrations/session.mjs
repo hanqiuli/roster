@@ -54,6 +54,12 @@ export function participant(client, hsid, describe, joined, session, signal) {
   const post = (route, body, options) => request("post", route, body, options);
   const get = (route, query, options) => request("get", route, query, options);
 
+  // A frozen daemon costs a full timeout per request, so a hook should not ask it twice.
+  let frozen = false;
+  function noteTimeout(error) {
+    if ([error.name, error.cause?.name].some((name) => /^(?:Timeout|Abort)Error$/.test(name))) frozen = true;
+  }
+
   // Returns a denial or warnings. The fingerprint of unreadable rules lets a host report them once.
   async function guard(tool, input, cwd, { call, badRules = "" } = {}) {
     let needs = [];
@@ -91,6 +97,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
     try {
       result = await post("/guard", wanted);
     } catch (error) {
+      noteTimeout(error);
       if (error.status >= 400 && error.status < 500 && error.status !== 409 && files.length) {
         return { denial: error.message || "Roster rejected the edit." };
       }
@@ -117,7 +124,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
   // Ends what rules held for a tool call, or keeps it for a command that moved to the background.
   async function endCall(call, keep = false) {
     if (!session || !call) return [];
-    const { warn = [] } = await post("/release", { call, keep }).catch(() => ({}));
+    const { warn = [] } = await post("/release", { call, keep }).catch((error) => noteTimeout(error) ?? {});
     return warn;
   }
 
@@ -133,6 +140,10 @@ export function participant(client, hsid, describe, joined, session, signal) {
     guard,
     endCall,
     ack,
+    noteTimeout,
+    get frozen() {
+      return frozen;
+    },
     get id() {
       return session;
     },
