@@ -100,11 +100,12 @@ npm run stress
 npm run check:pack
 ```
 
-On 22 December 2026, with Node.js 26.7.0 on macOS, 208 tests passed and
-none were skipped. The [stress run](../bench/contention.mjs) put 16
+On 22 December 2026, all 218 tests passed on macOS with Node.js 26.7.0.
+None were skipped. The [stress run](../bench/contention.mjs) put 16
 clients in contention for overlapping pairs of files. In 64 rounds,
-64 requests got both files and 960 got neither. The script restarted
-its daemon 11 times and checked 180 messages.
+64 requests got both files and 960 got neither. Each of the 128 file
+claims had a distinct grant number. The script restarted its daemon
+11 times and checked 180 messages.
 
 To inspect a single behavior, see the [command checks](../tests/commands.test.mjs),
 [rules](../tests/rules.test.mjs), [queue recovery](../tests/queue.test.mjs)
