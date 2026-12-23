@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createClient } from "../skills/roster/scripts/src/client.mjs";
+import { runAntigravity } from "../integrations/antigravity.mjs";
 import { runHook } from "../skills/roster/scripts/src/hooks.mjs";
 import { sandbox } from "./sandbox.mjs";
 
@@ -55,4 +56,26 @@ test("a subagent edit is checked and claimed under its parent session", async (t
     assert.equal((await box.request("/mail?session=" + parent)).messages.length, 1);
     assert.equal((await box.request("/peers")).sessions.length, sessions.length);
   }
+});
+
+// Antigravity numbers the model calls of a turn from 0 and leaves a zero out of its JSON.
+test("Antigravity repeats an unaccepted dispatch once per turn, not on the next model call", async (t) => {
+  const { box, client } = await hosted(t);
+  const event = async (hookEventName, details) => {
+    const replies = [];
+    await runAntigravity({ hookEventName, conversationId: "c", cwd: box.dir, ...details }, client, (r) =>
+      replies.push(r),
+    );
+    return JSON.stringify(replies);
+  };
+  await event("SessionStart");
+  const to = (await box.request("/peers")).sessions.find((s) => s.harness === "agy").id;
+  await box.request("/dispatch", { session: "peer", to, title: "Review", body: "BODY-OF-TASK" });
+  const shown = [];
+  for (let turn = 0; turn < 2; turn++) {
+    for (const invocationNum of [undefined, 1, 2])
+      shown.push((await event("PreInvocation", { invocationNum })).includes("BODY-OF-TASK"));
+    await event("Stop", { terminationReason: "NO_TOOL_CALL" });
+  }
+  assert.deepEqual(shown, [true, false, false, true, false, false]);
 });

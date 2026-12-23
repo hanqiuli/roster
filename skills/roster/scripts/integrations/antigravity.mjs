@@ -75,7 +75,7 @@ export async function runAntigravity(payload, client, emit) {
       ? await peer.hello({ mode: "start", busy: false, preserveBusy: payload.source === "compact" })
       : await peer.post("/beat", { after: state.seq || 0, mode: "turn", mail: false, busy: true, tmux });
     const mail = await peer
-      .get("/mail", { queuedOnly: !start && payload.invocationNum > 1 ? 1 : 0 })
+      .get("/mail", { queuedOnly: !start && payload.invocationNum > 0 ? 1 : 0 })
       .catch(() => ({}));
     const warnings = state.pendingWarn?.length ? "roster: " + state.pendingWarn.join(" | ") : "";
     const text = [brief.text, warnings, mail.text].filter(Boolean).join("\n");
