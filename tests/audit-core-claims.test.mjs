@@ -43,3 +43,7 @@ test("one release gives up a key that was shared first and exclusive later", asy
   );
   assert.equal((await request("/release", { ...mine, autoOnly: true })).skipped, "explicit");
 });
+
+test("composed and decomposed accents are one file on macOS", { skip: process.platform !== "darwin" }, () => {
+  assert.deepEqual(normKey("file:/work/caf\u00e9.txt"), normKey("file:/work/cafe\u0301.txt"));
+});

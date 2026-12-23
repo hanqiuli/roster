@@ -7,6 +7,8 @@ const buckets = new Set(["s3", "gs", "r2"]);
 function fileKey(value, hasSlashes) {
   let name = hasSlashes && !value ? "/" : value;
   if (name === "~" || name.startsWith("~/")) name = path.join(homedir(), name.slice(1));
+  // macOS opens the same file for composed and decomposed accents.
+  if (process.platform === "darwin") name = name.normalize("NFC");
   if (process.platform === "win32") {
     name = name.replaceAll("\\", "/");
     const drive = name.match(/^\/?([A-Za-z]:)\/(.*)$/);
