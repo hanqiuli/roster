@@ -611,10 +611,22 @@ async function main() {
   }
 }
 
+// An older daemon does not know newer requests, and its errors can point the wrong way.
+async function versionHint() {
+  const args = process.argv.slice(2);
+  const own = args.slice(0, args.includes("--") ? args.indexOf("--") : undefined);
+  const { dir } = parseArgs({ options, args: own, allowPositionals: true, strict: false }).values;
+  const daemon = await createClient({ dir, autoStart: false, timeout: 1000 }).get("/healthz").catch(() => null);
+  if (!daemon?.version || daemon.version.localeCompare(version, "en", { numeric: true }) >= 0) return;
+  const command = "roster daemon restart" + (dir ? " --dir '" + dir.replaceAll("'", "'\\''") + "'" : "");
+  console.error(clean("roster: The daemon still runs version " + daemon.version + ". To update it to " + version + ", run: " + command));
+}
+
 try {
   print(await main());
 } catch (error) {
   if (error.data) print(error.data);
   else console.error("roster:", clean(error.message));
+  if (error.status) await versionHint();
   process.exitCode = error instanceof TypeError || error.code?.startsWith("ERR_PARSE_ARGS") ? 2 : 1;
 }
