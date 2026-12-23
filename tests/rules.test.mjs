@@ -223,3 +223,17 @@ test("rules check respects shared parents and the caller's jobs", async (t) => {
     assert.equal(JSON.parse(await box.cli(...args)).refused, false, command);
   }
 });
+
+test("generated codex post hooks match shell names checked before execution", async (t) => {
+  const { box, claims, hook } = await project(t, ["npm test", "db:test"]);
+  const { hooks } = JSON.parse(await box.cli("config", "--harness", "codex"));
+  const tool_input = { cmd: "npm test" };
+  await hook("SessionStart", {}, "codex");
+  for (const tool_name of ["exec_command", "functions.exec_command", "shell_command", "Bash"]) {
+    for (const event of ["PreToolUse", "PostToolUse"]) {
+      const matched = hooks[event].some((group) => !group.matcher || new RegExp(group.matcher).test(tool_name));
+      if (matched) await hook(event, { tool_name, tool_input, tool_use_id: "call" }, "codex");
+      assert.deepEqual(await claims(), event === "PreToolUse" ? [["db:test", true]] : [], tool_name);
+    }
+  }
+});

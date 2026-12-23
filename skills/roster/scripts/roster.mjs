@@ -301,7 +301,9 @@ async function main() {
           group.matcher =
             "^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.+_(?:write|create|edit|delete|move|rename)_file)$";
         // Tells roster that a command ended, which releases what a rule held for it.
-        if (event === "PostToolUseFailure" || (harness === "codex" && event === "PostToolUse")) group.matcher = "^Bash$";
+        if (event === "PostToolUseFailure") group.matcher = "^Bash$";
+        if (harness === "codex" && event === "PostToolUse")
+          group.matcher = "^(?:functions\\.)?(?:[Bb]ash|shell|shell_command|local_shell|run_command|exec_command)$";
         hooks[event] = [group];
       }
       return { hooks };
