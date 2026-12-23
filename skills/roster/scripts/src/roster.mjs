@@ -878,13 +878,15 @@ export const routes = {
     if (d.to !== who && d.from !== who)
       return { error: `dispatch '${id}' belongs to ${d.to}, not ${who}`, code: 403 };
     if (["done", "failed"].includes(d.status)) return { ok: true, dispatch: d, alreadyTerminal: true };
+    // The sender can close a dispatch too. Tell the recipient unless they never saw it.
+    const peer = who === d.from ? d.status !== "queued" && d.to : d.from;
     d.status = b.status === "failed" ? "failed" : "done";
     d.doneAt = Date.now();
     d.result = String(b.note || b.result || "").slice(0, 4000);
-    if (d.from && d.from !== who && state.sessions[d.from]) {
+    if (peer && state.sessions[peer]) {
       emit({
         from: who,
-        to: d.from,
+        to: peer,
         topic: "dispatch",
         kind: "done",
         trigger: false,

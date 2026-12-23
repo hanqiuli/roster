@@ -25,3 +25,16 @@ test("an open dispatch stays on the board behind many finished ones", async (t) 
   const text = await (await fetch(url + "/board?format=md", { headers: auth })).text();
   assert.match(text, /Active dispatches \(1\)/);
 });
+
+test("closing a dispatch tells a worker who already received it", async (t) => {
+  const { request } = await pair(t);
+  const mail = async (session) => (await request("/mail?session=" + session)).messages.map((m) => m.body);
+  const { id } = await request("/dispatch", job);
+  await request("/dispatch/accept", { session: "worker", id });
+  await request("/dispatch/done", { session: "boss", id, status: "failed", note: "No longer needed" });
+  assert.deepEqual(await mail("worker"), ["Dispatch " + id + " (Check) failed: No longer needed"]);
+  assert.deepEqual(await mail("boss"), []);
+  const unseen = await request("/dispatch", job);
+  await request("/dispatch/done", { session: "boss", id: unseen.id, status: "failed" });
+  assert.equal((await mail("worker")).length, 1);
+});
