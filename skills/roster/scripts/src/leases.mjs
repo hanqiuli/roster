@@ -129,7 +129,7 @@ export function createLeases({
       changed = true;
       queue.leave((w) => w === wait);
       if (!live) continue;
-      grants.set(wait, grant(wait, wait.quiet));
+      grants.set(wait, served(wait));
       if (wait.quiet) notifyWaiters();
       if (!polls.has(wait)) tell(wait);
     }
@@ -139,6 +139,13 @@ export function createLeases({
     } catch (error) {
       console.error("Cannot save the line:", error.message);
     }
+  }
+
+  // Whoever waited was sent here by a refusal, so the reply also says how to finish.
+  function served(ask) {
+    const given = grant(ask, ask.quiet);
+    if (ask.quiet) return given;
+    return { ...given, advice: "When you are done, run: " + command("release", { ...ask, mode: "x" }) };
   }
 
   // A session that stopped listening learns about its claim by mail, which can also wake it.
@@ -507,7 +514,7 @@ export function createLeases({
         return claimLimit();
       }
       if (place) queue.leave((w) => w === place);
-      return grant(ask, b.quiet);
+      return b.wait == null ? grant(ask, b.quiet) : served(ask);
     },
 
     // files are claimed for editing, hold until the tool call ends, and background until

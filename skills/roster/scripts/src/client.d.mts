@@ -153,7 +153,7 @@ type Hello = Mode &
     sfile?: string;
     tmux?: { socket: string; pane: string };
   };
-type Grant = { granted: true; key: string; display: string; epoch: number; renewed: boolean };
+type Grant = { granted: true; key: string; display: string; epoch: number; renewed: boolean; advice?: string };
 type InLine = Omit<RosterErrorData, "granted"> & { granted: false; place: number; reason: string; advice: string; wait: string };
 type Ask = { note?: string; mode?: Claim["mode"]; ttlMs?: number; quiet?: boolean };
 type Mail = { messages: RosterEvent[]; dispatches: Dispatch[]; seq: number; text: string };

@@ -219,3 +219,14 @@ test("a quiet claim stays automatic after waiting through a restart", async (t) 
   assert.equal(held.holder, "ben");
   assert.equal(held.auto, true);
 });
+
+test("a claim that was waited for comes with the command that ends it", async (t) => {
+  const { box, client, denial, hold } = await hosted(t);
+  await hold("port:3000");
+  const [, session] = /--session (\S+) --key port:3000 --wait$/.exec(await denial("vite --port 3000"));
+  const waiting = client.post("/claim", { session, key: "port:3000", wait: 20 });
+  await box.request("/release", { session: "peer", key: "port:3000" });
+  const advice = "When you are done, run: roster release --session " + session + " --key port:3000";
+  assert.equal((await waiting).advice, advice);
+  assert.equal((await client.post("/claim", { session, key: "port:3000", wait: 0 })).advice, advice);
+});
