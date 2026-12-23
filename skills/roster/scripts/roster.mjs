@@ -439,6 +439,8 @@ async function main() {
         note: f.note || f.result,
       });
     case "dispatches": {
+      if (f.status && !["queued", "delivered", "accepted", "done", "failed"].includes(f.status))
+        throw new TypeError("Choose --status queued, delivered, accepted, done or failed");
       const r = await get("/dispatches", {
         id: f.id,
         session: f.all ? undefined : session,

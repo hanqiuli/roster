@@ -38,3 +38,15 @@ test("strict mode never blocks a prompt or a stop when roster is unavailable", (
     assert.equal(JSON.parse(write.out).hookSpecificOutput.permissionDecision, "deny");
   }
 });
+
+test("an unknown dispatch status is an error, not an empty list", async (t) => {
+  const box = sandbox();
+  t.after(() => box.close());
+  await box.start();
+  await box.request("/hello", { session: "worker" });
+  const list = (status) => run(box, ["dispatches", "--session", "worker", "--status", status]);
+  const bad = await list("pending");
+  assert.equal(bad.code, 2);
+  assert.match(bad.err, /queued, delivered, accepted, done or failed/);
+  assert.equal((await list("queued")).code, 0);
+});
