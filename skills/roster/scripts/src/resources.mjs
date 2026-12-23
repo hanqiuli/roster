@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const WRITE_TOOL =
   /^(write|edit|multi_?edit|ast_edit|notebook_?edit|apply_patch|str_replace_editor|create_file|write_file|edit_file|write_to_file|(?:multi_)?replace_file_content|delete_file|move_file|rename_file)$/i;
+const MCP_FILE_TOOL = /^mcp_.+_(?:write|create|edit|delete|move|rename)_file$/i;
 const SHELL_TOOL = /^(bash|shell|shell_command|local_shell|run_command|exec_command)$/i;
 const SELECTOR = /^(?:\d+(?:[-+]\d*)?(?:,\d+(?:[-+]\d*)?)*|raw|conflicts|img)$/;
 const PATCH_HEADER = /^\*\*\* (?:Add File|Delete File|Update File|Move to):[ \t]*(.+)$/gm;
@@ -27,6 +28,12 @@ export function isWriteTool(tool, input) {
 
 export function pathsInToolInput(tool, input, cwd, { strict = false } = {}) {
   tool = String(tool).replace(/^functions\./, "");
+  if (MCP_FILE_TOOL.test(tool)) {
+    // The server may act on another machine or repository, so a relative path names nothing here.
+    return [input?.path, input?.file_path, input?.source, input?.destination]
+      .filter((file) => typeof file === "string" && isAbsolute(file) && !file.includes("\0"))
+      .map((file) => resolve(file));
+  }
   if (!isWriteTool(tool, input)) return [];
   input ??= {};
   const paths = new Set();

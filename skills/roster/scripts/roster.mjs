@@ -231,7 +231,8 @@ async function main() {
         const command = "roster hook --harness " + harness;
         const group = { hooks: [{ type: "command", command }] };
         if (harness === "claude" && event.endsWith("ToolUse"))
-          group.matcher = "Write|Edit|MultiEdit|NotebookEdit|Bash";
+          group.matcher =
+            "^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.+_(?:write|create|edit|delete|move|rename)_file)$";
         hooks[event] = [group];
       }
       return { hooks };
