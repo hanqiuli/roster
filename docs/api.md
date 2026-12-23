@@ -105,7 +105,9 @@ peer holds one, and nothing is claimed for them. `trees` lists checkouts a
 command rewrites as a whole, such as a hard reset. It only adds a warning.
 `hold` claims keys for the length of one tool call. Send the same `call` ID to
 `/release` when it ends. `/idle`, `/leave` and `/beat` with `prompt: true` end
-every such hold. `background` claims keys until they are released.
+every such hold, except for calls of a subagent. Start their ID with `sub:`.
+Such a hold expires like an edit claim if its end is never reported.
+`background` claims keys until they are released.
 
 ```js
 import { toolResources } from "@hanqiuli/roster/resources";

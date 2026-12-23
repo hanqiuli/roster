@@ -84,7 +84,8 @@ roster daemon stop --dir "$demo/profile"
 The preview names the port without running tests. The
 [rules file](docs/guide.md#rules-for-commands) cannot execute commands.
 Roster reports a broken file and ignores all its rules. A missing end
-event can leave a claim until the next prompt or session exit.
+event can leave a claim until the next prompt or session exit, or up to
+45 minutes for a subagent.
 
 ## Keep the claim with the job
 

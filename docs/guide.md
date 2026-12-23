@@ -249,7 +249,9 @@ resource and block work in another repository on the same profile.
   digits or `_ @ % + = : , . / -` without spaces. See the
   [rule parser](../skills/roster/scripts/src/rules.mjs).
 - The hold ends when the host reports the end of the command. If that report
-  never comes, it ends at the session's next prompt, stop or exit. A claim
+  never comes, it ends at the session's next prompt, stop or exit. A hold of a
+  Claude Code or Codex subagent outlasts prompts and stops of the main thread,
+  for at most 45 minutes. A claim
   made with `roster claim` is left alone. An existing timed claim can
   expire during the call. Hooks from version 1.2.0 or older
   do not report every end. Run `roster config` again and merge the result.

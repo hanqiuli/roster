@@ -75,6 +75,23 @@ test("a rule holds the key while the command runs and refuses it to peers", asyn
   }
 });
 
+test("a subagent keeps what its command needs when the main thread stops or gets a prompt", async (t) => {
+  const { box, hook, claims } = await project(t, ["npm run e2e", "port:3000"]);
+  const call = (event, id, more) =>
+    hook(event, { tool_name: "Bash", tool_use_id: id, tool_input: { command: "npm run e2e" }, ...more });
+  const sub = { agent_id: "child" };
+  await call("PreToolUse", "a", sub);
+  await call("PreToolUse", "b");
+  for (const event of ["Stop", "UserPromptSubmit"]) {
+    await hook(event);
+    assert.equal((await claims()).length, 1, event);
+  }
+  // Its end can go unreported, so this hold has a time limit.
+  assert.equal((await box.request("/board")).claims[0].ttlMs, 45 * 60_000);
+  await call("PostToolUse", "a", sub);
+  assert.deepEqual(await claims(), []);
+});
+
 test("a rule leaves a claim made on purpose alone", async (t) => {
   const { box, bash, claims, end } = await project(t, ["npm run e2e", "port:3000"]);
   const { id } = (await box.request("/peers")).sessions.find((s) => s.harness === "claude");

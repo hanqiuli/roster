@@ -6,6 +6,7 @@ import { repoRoot } from "./presence.mjs";
 import { createQueue } from "./queue.mjs";
 
 const leaseMs = setting("LEASE_MS", 45 * 60_000);
+const ofSubagent = (call) => call.startsWith("sub:");
 const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
 const bad = (error) => ({ error, code: 400 });
 const MAX_PLACES = 1000;
@@ -368,13 +369,19 @@ export function createLeases({
     return { granted: true, key: want.key, display: want.display, epoch: claim.epoch, renewed: !!previous };
   }
 
+  // A stopped subagent may never report its end, so what only subagents hold expires.
+  function setCalls(claim, calls) {
+    claim.calls = calls;
+    claim.ttlMs = calls.every(ofSubagent) ? leaseMs : Infinity;
+  }
+
   // Holds a key while a tool call runs. A claim made on purpose already covers it.
   function holdForCall(who, want, call, note) {
     for (const [, c] of index.owned(who)) if (!c.calls && c.mode === "x" && covers(c.parsed, want)) return;
     const { key } = acquire(who, want, { quiet: true, ttlMs: Infinity, note });
     for (const [slot, c] of index.owned(who))
       if (c.parsed.key === key && c.mode === "x") {
-        c.calls = [...new Set([...(c.calls ?? []), call])];
+        setCalls(c, [...new Set([...(c.calls ?? []), call])]);
         markClaim(slot);
       }
   }
@@ -384,7 +391,7 @@ export function createLeases({
     for (const [slot, c] of index.owned(who)) {
       if (!c.calls || (call && !c.calls.includes(call))) continue;
       ended.push(c);
-      c.calls = call ? c.calls.filter((id) => id !== call) : [];
+      setCalls(c, c.calls.filter((id) => (call ? id !== call : ofSubagent(id))));
       if (c.calls.length) markClaim(slot);
       else remove(slot);
     }

@@ -123,6 +123,8 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   // parent, and leave mail, briefs and turn state to the main thread.
   const child = !!(p.agent_id && p.session_id && p.agent_id !== p.session_id);
   const after = event === "PostToolUse" || event === "PostToolUseFailure";
+  // A subagent can work on after the main thread stops. The mark keeps its holds apart.
+  const callId = child && p.tool_use_id ? "sub:" + p.tool_use_id : p.tool_use_id;
   if (!event || (child && event !== "PreToolUse" && !after) || p.is_subagent || p.parent_session_id) return;
   const cwd = p.cwd || process.cwd();
   if (!sid) {
@@ -190,7 +192,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
   } else if (event === "PreToolUse") {
     const { denial, warnings, badRules, guarded } = await peer.guard(p.tool_name, p.tool_input, cwd, {
-      call: p.tool_use_id,
+      call: callId,
       badRules: state.badRules,
     });
     if (badRules !== undefined || (guarded && state.frozen))
@@ -203,7 +205,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     if (warnings?.length) context.push(...warnings);
   } else if (after) {
     if (frozen) return;
-    if (shellCall(p.tool_name)) context.push(...(await peer.endCall(p.tool_use_id, !!p.tool_response?.backgroundTaskId)));
+    if (shellCall(p.tool_name)) context.push(...(await peer.endCall(callId, !!p.tool_response?.backgroundTaskId)));
     if (child) return;
   } else return;
 
