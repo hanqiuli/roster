@@ -46,9 +46,18 @@ export function createLeases({
 }) {
   const waits = (state.waits ??= []);
   for (const wait of waits) wait.keys = wait.keys.map((k) => normKey(k.key));
-  // A stored host claim can predate the common name for this machine.
-  for (const claim of Object.values(state.claims))
-    if (claim.parsed?.scheme === "host") claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
+  // Older profiles used different spellings for this host and for macOS filenames.
+  for (const claim of Object.values(state.claims)) {
+    if (!["host", "file"].includes(claim.parsed?.scheme)) continue;
+    claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
+    claim.display = claim.parsed.display;
+  }
+  for (const [id, share] of Object.entries(state.shares)) {
+    const parsed = normKey(share.key);
+    if (!parsed || parsed.key === share.key) continue;
+    delete state.shares[id];
+    state.shares[JSON.stringify([parsed.key, share.members])] = { ...share, parsed, key: parsed.key, display: parsed.display };
+  }
   const index = new ClaimIndex(state.claims);
 
   const ownerOf = (id) => state.sessions?.[id]?.owner;

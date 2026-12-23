@@ -47,3 +47,22 @@ test("one release gives up a key that was shared first and exclusive later", asy
 test("composed and decomposed accents are one file on macOS", { skip: process.platform !== "darwin" }, () => {
   assert.deepEqual(normKey("file:/work/caf\u00e9.txt"), normKey("file:/work/cafe\u0301.txt"));
 });
+
+test("a stored decomposed filename still protects the file after upgrade", { skip: process.platform !== "darwin" }, async (t) => {
+  const { createLeases } = await import("../skills/roster/scripts/src/leases.mjs");
+  const key = "file:/work/caf\u00e9";
+  const parsed = JSON.parse(JSON.stringify(normKey(key)).normalize("NFD"));
+  const state = {
+    claims: { [parsed.key]: { parsed, holder: "first", display: parsed.display, mode: "x" } },
+    shares: { old: { key: parsed.key, parsed, members: ["first", "partner"] } },
+    sessions: {}, events: [], epoch: 1,
+  };
+  const noop = () => {};
+  const { routes } = createLeases({ state, isLive: () => true, markClaim: noop, emit: noop, save: noop });
+  const ask = { session: "second", key };
+  assert.equal(routes["POST /claim"](ask).code, 409);
+  assert.equal(routes["POST /claim"]({ ...ask, session: "partner" }).granted, true);
+  assert.equal(routes["POST /unshare"]({ ...ask, session: "partner" }).ok, true);
+  assert.equal(routes["POST /release"]({ session: "first", key }).ok, true);
+  assert.equal(routes["POST /claim"](ask).granted, true);
+});
