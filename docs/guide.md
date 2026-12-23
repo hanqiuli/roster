@@ -27,10 +27,14 @@ name and stable conversation ID (`--hsid`) to `hello` resumes the session.
 Use a different ID per conversation. Names accept letters, digits, dots,
 hyphens, and underscores, up to 128 characters.
 Names such as `constructor` and `prototype` are [reserved](../skills/roster/scripts/src/validate.mjs).
+The name `roster` belongs to the daemon.
+There is no per-session secret. Anyone with the profile token can act
+as any session.
 
 `hello` normally tracks its parent process. Pass `--pid` for a long-lived
 process, or `--manual` if a wrapper exits after launch. On Unix, the
-daemon checks both the process ID and its start time with `ps`. On Windows,
+daemon checks both the process ID and its start time with `ps`. If the list
+omits a process, Roster checks the ID again with signal zero. On Windows,
 it checks the process ID only. For manual sessions, run `beat` regularly.
 An idle session retains its claims. A session that leaves, loses its
 process, or misses its manual timeout gives them up.
@@ -204,7 +208,8 @@ a network error.
 
 When a user explicitly requests that two agents edit the **same** files,
 `share` records that instruction and allows both members to hold claims
-inside the selected path. Both must re-read before writing. `unshare` drops
+inside the selected path. Either member can create the share without
+the other's approval. Both must re-read before writing. `unshare` drops
 the caller's claims in that scope. Use a real instruction in place of the
 example quote.
 
@@ -219,7 +224,8 @@ A rule names a command and the resource it needs. Agents with
 [hooks](adapters.md) then hold that resource while the command runs, and
 are refused while a peer holds it. Nobody has to remember a claim. Put
 rules for a project in `.roster.json` at the repository root, and your own
-in `rules.json` in the profile directory.
+in `rules.json` in the profile directory. A project rule can claim a shared
+resource and block work in another repository on the same profile.
 
 ```json
 {
@@ -250,8 +256,8 @@ in `rules.json` in the profile directory.
   command still runs.
 - A command sent to the background keeps its claim. The agent is told the
   command that releases it.
-- A project's file is treated as untrusted. It can only make commands
-  need a resource. It holds up to 100 rules in 64 KiB. A file with a mistake
+- The file cannot run commands or name file keys.
+  It holds up to 100 rules in 64 KiB. A file with a mistake
   is ignored as a whole and reported to each session once.
 
 ```sh

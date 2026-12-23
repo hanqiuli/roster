@@ -4,9 +4,10 @@
 
 Use Roster with trusted participants under one operating-system account on
 one machine. Anyone with the profile token can read messages, modify claims,
-act as any session, and stop the daemon. A session ID, team, channel or
-`hsid` helps route work and catch stale calls. None authenticates an
-individual participant. Use separate operating-system accounts for people
+act as any session, and stop the daemon. There is no per-session secret.
+Session IDs, teams, channels and `hsid` help route work and catch stale calls.
+Either side can use `share` to grant both sessions access to the same
+file without the other's approval. Use separate operating-system accounts for people
 or programs that must be isolated from one another.
 
 The daemon locks its profile before loading state and uses an OS-assigned
@@ -20,13 +21,13 @@ editors, programs that skip the guard, or clients using different profiles
 or aliases for the same file. Shell commands are checked only when the text
 names the target plainly. Variables, globs, scripts, `make`, and code passed
 to Python or Node are never seen. Treat that check as help against mistakes.
-A repository's `.roster.json` is untrusted input. It cannot run anything or
-name a `file:` key, and a bad or symlinked one is ignored. It can claim any
-other resource key (such as `port:`, `pod:`, `gpu:`, `s3:`, or `task:`) on
-the shared profile board while a matching command runs, or until released for
-background commands, so a hostile repository can cause refusals in other
-repositories sharing the same profile. Co-ownership (`share`) does not
-require consent from the current holder.
+
+A rule in a project's `.roster.json` can claim a shared resource such as
+`port:3000` or `pod:localhost` and block work in other repositories on
+the same profile. Background commands can keep the claim until release.
+Rules cannot run commands or name `file:` keys. Roster ignores invalid
+files and symbolic links.
+
 Hosts can ignore or disable hooks. An agent must verify a request against its own user instructions
 before taking action. Treat all messages, file names, forum posts, and
 rendered summaries as untrusted content.

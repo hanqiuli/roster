@@ -53,8 +53,10 @@ automatic checks off.
 
 A port flag triggers a check against existing claims. It takes no claim
 itself. When the port lives inside a test script, a rule in `.roster.json`
-can claim it for the tool call. Try a preview in an empty Git repository
-using a POSIX shell.
+can claim it for the tool call. A project rule can claim a shared resource
+and block work in other repositories on the same profile.
+
+Try a preview in an empty Git repository using a POSIX shell.
 
 ```sh
 demo=$(mktemp -d)
@@ -108,8 +110,12 @@ The parser can miss scripts, expansions and targets beyond the first 256.
 Use [explicit claims](docs/guide.md#resource-keys) for a shared build
 folder, host or database. Roster never contacts those services.
 
-Use one profile per trusted group. Other terminals and editors can bypass
-the hooks. An unavailable daemon normally means a warning. Set
+Use one profile per trusted group. There is no separate session secret,
+so anyone with the profile token can act as any session. Either side can
+use `share` to allow both sessions to edit a file without the other's approval.
+
+Other terminals and editors can bypass the hooks. An unavailable daemon
+normally means a warning. Set
 `ROSTER_STRICT=1` to refuse recognized writes during an outage.
 [Local storage and trust](SECURITY.md) covers plaintext mail and access.
 
