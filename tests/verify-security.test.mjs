@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import test from "node:test";
@@ -201,4 +201,63 @@ test("non-job sessions cannot claim an owner, reserve the roster name, or bypass
   assert.notEqual(hinted.session, "roster");
 
   await s.request("/beat", { session: "alice", hsid: "" }, 404);
+});
+
+test("daemon bounds open dispatches, touches, shares, sessions, claims, forum channels, and sse streams", async (t) => {
+  const s = sandbox(undefined, {
+    ROSTER_MAX_DISPATCHES: "2",
+    ROSTER_MAX_TOUCHES: "5",
+    ROSTER_MAX_SHARES: "2",
+    ROSTER_MAX_SESSIONS: "4",
+    ROSTER_MAX_CLAIMS: "3",
+    ROSTER_MAX_FORUMS: "2",
+    ROSTER_MAX_SSE: "2",
+    ROSTER_POST_BUDGET: "1000",
+  });
+  t.after(() => s.close());
+  const info = await s.start();
+
+  for (const name of ["a", "b", "c", "d"]) await s.request("/hello", { session: name, mode: "quiet" });
+  await s.request("/hello", { session: "e", mode: "quiet" }, 429);
+
+  for (let i = 0; i < 4; i++) await s.request("/dispatch", { session: "a", to: "b", title: "t" + i, body: "x" });
+  await s.request("/dispatch", { session: "a", to: "b", title: "t4", body: "x" }, 429);
+
+  for (let i = 0; i < 12; i++) await s.request("/touch", { session: "a", key: "task:t" + i });
+  await s.request("/claim", { session: "a", keys: ["task:c1", "task:c2", "task:c3"] });
+  await s.request("/claim", { session: "a", key: "task:c4" }, 429);
+  assert.equal((await s.request("/claim", { session: "a", key: "task:c1" })).renewed, true);
+
+  await s.request("/share", { session: "a", key: "file:/p/1", with: "b", user: "ok" });
+  await s.request("/share", { session: "a", key: "file:/p/2", with: "b", user: "ok" });
+  await s.request("/share", { session: "a", key: "file:/p/3", with: "b", user: "ok" }, 429);
+
+  await s.request("/forum/post", { session: "a", channel: "ch1", title: "t", body: "b" });
+  await s.request("/forum/post", { session: "a", channel: "ch2", title: "t", body: "b" });
+  await s.request("/forum/post", { session: "a", channel: "ch3", title: "t", body: "b" }, 429);
+  await s.request("/forum/post", { session: "a", channel: "ch1", title: "t2", body: "b2" });
+
+  const openSse = () =>
+    new Promise((resolve, reject) => {
+      const req = http.get(
+        { hostname: "127.0.0.1", port: info.port, path: "/events/sse", headers: { authorization: "Bearer " + info.token } },
+        (res) => resolve({ req, res }),
+      );
+      req.on("error", reject);
+    });
+  const s1 = await openSse();
+  const s2 = await openSse();
+  const s3 = await openSse();
+  t.after(() => {
+    for (const x of [s1, s2, s3]) x.req.destroy();
+  });
+  assert.equal(s1.res.statusCode, 200);
+  assert.equal(s2.res.statusCode, 200);
+  assert.equal(s3.res.statusCode, 429);
+  s3.res.resume();
+
+  for (const x of [s1, s2, s3]) x.req.destroy();
+  await s.stop();
+  const disk = JSON.parse(readFileSync(join(s.dir, "state.json"), "utf8"));
+  assert(Object.keys(disk.touches).length <= 5, "touches exceeded cap: " + Object.keys(disk.touches).length);
 });

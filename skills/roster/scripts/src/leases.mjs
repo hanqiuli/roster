@@ -10,6 +10,9 @@ const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
 const bad = (error) => ({ error, code: 400 });
 const MAX_PLACES = 1000;
 const MAX_PLACES_EACH = 32;
+const MAX_CLAIMS = setting("MAX_CLAIMS", 20_000);
+const MAX_TOUCHES = setting("MAX_TOUCHES", 4_000);
+const MAX_SHARES = setting("MAX_SHARES", 500);
 function grantKey(raw) {
   const key = normKey(raw);
   return key && key.key.length <= 8192 ? key : null;
@@ -50,6 +53,27 @@ export function createLeases({
   for (const claim of Object.values(state.claims))
     if (claim.parsed?.scheme === "host") claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
   const index = new ClaimIndex(state.claims);
+  let touchCount = Object.keys(state.touches).length;
+
+  function addTouch(key, display) {
+    if (Object.hasOwn(state.touches, key)) return state.touches[key];
+    if (touchCount >= MAX_TOUCHES) {
+      const existing = Object.keys(state.touches);
+      for (const old of existing.slice(0, Math.max(0, existing.length - MAX_TOUCHES + 1))) delete state.touches[old];
+      touchCount = Object.keys(state.touches).length;
+    }
+    touchCount++;
+    return (state.touches[key] = { key, raw: display, by: {} });
+  }
+
+  function newClaimSlots(who, keys, mode = "x") {
+    let added = 0;
+    for (const want of keys) {
+      const slot = index.slots(want, who)[mode][0];
+      if (!Object.hasOwn(state.claims, slot)) added++;
+    }
+    return added;
+  }
 
   const ownerOf = (id) => state.sessions?.[id]?.owner;
   // A session and a job it started never block each other. Two of its jobs do.
@@ -381,7 +405,7 @@ export function createLeases({
     const now = Date.now();
     const warn = [];
     for (const k of keys) {
-      const t = (state.touches[k.key] ??= { key: k.key, raw: k.display, by: {} });
+      const t = addTouch(k.key, k.display);
       t.by[who] = now;
       let owners, coOwners, using;
       for (const [slot, c] of index.related(k)) {
@@ -424,6 +448,8 @@ export function createLeases({
       const place = queue.find(ask);
       const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
       if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
+      if (index.size + newClaimSlots(who, keys, mode) > MAX_CLAIMS)
+        return { granted: false, code: 429, error: "Too many active claims in profile" };
       if (place) queue.leave((w) => w === place);
       return grant(ask, b.quiet);
     },
@@ -450,6 +476,9 @@ export function createLeases({
         if (hits.length)
           return refuse({ who: session, keys: [key] }, hits.map((claim) => ({ want: key, claim })));
       }
+      const wanted = [...edits, ...during, ...lasting];
+      if (index.size + newClaimSlots(session, wanted, "x") > MAX_CLAIMS)
+        return { granted: false, code: 429, error: "Too many active claims in profile" };
       const { warn } = touch(session, [...edits, ...remote]);
       for (const key of check.map(normKey).filter(Boolean))
         for (const [, c] of index.related(key))
@@ -521,6 +550,8 @@ export function createLeases({
       if (!peers.every(isLive)) return { code: 404, error: "Co-owners must be live sessions" };
       const members = [b.session, ...peers].sort();
       const id = JSON.stringify([want.key, members]);
+      if (!Object.hasOwn(state.shares, id) && Object.keys(state.shares).length >= MAX_SHARES)
+        return { code: 429, error: "Too many active co-ownership grants" };
       state.shares[id] = {
         key: want.key,
         display: want.display,

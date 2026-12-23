@@ -19,6 +19,8 @@ const TOUCH_TTL_MS = setting("TOUCH_TTL_MS", 60 * 60_000);
 const MAX_EVENTS = setting("MAX_EVENTS", 500);
 const MAX_INBOX = setting("MAX_INBOX", 200);
 const MAX_DISPATCHES = setting("MAX_DISPATCHES", 300);
+const MAX_SESSIONS = setting("MAX_SESSIONS", 20_000);
+const MAX_SSE = setting("MAX_SSE", 64);
 const MAX_HOP = setting("MAX_HOP", 2, 1, 32);
 const MAIL_BATCH = 12;
 const DEDUP_MS = 60_000;
@@ -551,6 +553,34 @@ function touchBudget(s) {
   return s.postWindow.n <= POST_BUDGET;
 }
 
+function forgetSession(s) {
+  registry.forget(s);
+  delete state.mail[s.id];
+  delete state.forumCursors[s.id];
+  for (const [key, readers] of Object.entries(state.forumReaders)) {
+    if (readers.includes(s.id)) state.forumReaders[key] = readers.filter((id) => id !== s.id);
+  }
+}
+
+function reserveSessionRoom(needed) {
+  let count = Object.keys(state.sessions).length;
+  if (count + needed <= MAX_SESSIONS) return true;
+  const referenced = new Set();
+  for (const d of Object.values(state.dispatches)) {
+    referenced.add(d.from);
+    referenced.add(d.to);
+  }
+  const departed = Object.values(state.sessions)
+    .filter((s) => (s.status === "gone" || s.status === "left") && !referenced.has(s.id))
+    .sort((a, b) => (a.ended || a.lastBeat) - (b.ended || b.lastBeat));
+  for (const s of departed) {
+    if (count + needed <= MAX_SESSIONS) break;
+    forgetSession(s);
+    count--;
+  }
+  return count + needed <= MAX_SESSIONS;
+}
+
 const {
   routes: forumRoutes,
   listForumChannels,
@@ -566,7 +596,7 @@ const {
 export const routes = {
   ...forumRoutes,
   ...leaseRoutes,
-  "POST /hello/batch": (b) => registry.batch(b, routes["POST /hello"]),
+  "POST /hello/batch": (b) => registry.batch(b, routes["POST /hello"], reserveSessionRoom),
   "POST /hello": (b) => {
     const harness = b.harness || "unknown";
     const hsid = b.hsid || b.session || null;
@@ -579,6 +609,7 @@ export const routes = {
     if (b.owner != null && harness !== "job") return { code: 400, error: "Only job sessions may set owner" };
     if (!s) {
       if (b.session?.toLowerCase() === "roster") return { code: 400, error: "Session name 'roster' is reserved" };
+      if (!reserveSessionRoom(1)) return { code: 429, error: "Too many sessions in profile" };
       const id = b.session || registry.allocate(`${harness}:${hsid || b.cwd || ""}`, b.hint);
       if (state.sessions[id]) return { code: 409, error: "Session name already registered" };
       s = {
@@ -815,6 +846,11 @@ export const routes = {
     const sender = state.sessions[from];
     if (!sender) return { error: "Unknown session. Run hello first.", code: 404 };
     if (!touchBudget(sender)) return { error: "posting rate limit reached", code: 429 };
+    const openDispatches = Object.values(state.dispatches).filter(
+      (d) => d.status !== "done" && d.status !== "failed",
+    ).length;
+    if (openDispatches >= 2 * MAX_DISPATCHES)
+      return { error: `too many open dispatches (${2 * MAX_DISPATCHES})`, code: 429 };
     const to = String(b.to || "").trim();
     if (!to || !state.sessions[to])
       return { error: `unknown recipient '${to}'. use a live username from the board`, code: 404 };
@@ -1065,6 +1101,11 @@ export const routes = {
 };
 
 export function stream(res) {
+  if (sseClients.size >= MAX_SSE) {
+    res.writeHead(429, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify({ code: 429, error: "Too many event streams" }));
+    return;
+  }
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-cache, no-store, must-revalidate",

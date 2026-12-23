@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
+import { setting } from "./config.mjs";
 import { validId } from "./validate.mjs";
 
 const knownTags = new Set([
@@ -31,6 +32,9 @@ const filename = (channel) => channel.replaceAll(":", "__") + ".jsonl";
 const channelOf = (file) => file.slice(0, -6).replaceAll("__", ":");
 const noFollow = fs.constants.O_NOFOLLOW || 0;
 const proofLimit = 8;
+const MAX_FORUMS = setting("MAX_FORUMS", 256);
+const MAX_FORUM_READERS = 256;
+const MAX_FORUM_READER_KEYS = 50_000;
 class ForumStorageError extends Error {}
 
 function validChannel(name) {
@@ -434,6 +438,11 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
     if (uuid && index.uuids.has(uuid)) return { ok: true, id: index.uuids.get(uuid), channel, dedup: true };
     const number = Number(index.rows.at(-1)?.id.slice(1) || 0) + 1;
     if (number > 99_999) return bad("forum id space exhausted (p99999)");
+    if (
+      index.stamp === null &&
+      fs.readdirSync(folder).filter((f) => f.endsWith(".jsonl")).length >= MAX_FORUMS
+    )
+      return { code: 429, error: "Too many forum channels" };
     const session = state.sessions[author];
     if (session) {
       session.lastBeat = Date.now();
@@ -507,9 +516,16 @@ export function createForums({ dir, state, save, broadcastSSE, repoRoot, touchBu
     if (!offset) return { error: `post '${id}' not found in channel '${channel}'`, code: 404 };
     const row = read(index, id, offset);
     const readers = readersOf(channel, id);
-    if (session && session !== row.author && !readers.includes(session)) {
+    const readerKey = `${channel}/${id}`;
+    if (
+      session &&
+      session !== row.author &&
+      !readers.includes(session) &&
+      readers.length < MAX_FORUM_READERS &&
+      (Object.hasOwn(state.forumReaders, readerKey) || Object.keys(state.forumReaders).length < MAX_FORUM_READER_KEYS)
+    ) {
       readers.push(session);
-      state.forumReaders[`${channel}/${id}`] = readers;
+      state.forumReaders[readerKey] = readers;
       checkpoint(index);
       save();
     }

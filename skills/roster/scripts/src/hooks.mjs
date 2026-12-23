@@ -35,8 +35,11 @@ export function saveHookState(dir, harness, sid, patch) {
 
 // Parallel tool hooks share one session, so each appends a line instead of rewriting the state.
 export function addWarnings(dir, harness, sid, warnings) {
+  const file = hookPath(dir, harness, sid) + ".warn";
+  const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  if (size >= 32_768) return;
   const lines = warnings.map((warning) => JSON.stringify(warning) + "\n").join("");
-  appendFileSync(hookPath(dir, harness, sid) + ".warn", lines, { mode: 0o600 });
+  appendFileSync(file, lines, { mode: 0o600 });
 }
 
 export function loadWarnings(dir, harness, sid) {
