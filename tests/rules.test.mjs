@@ -197,3 +197,10 @@ test("a rule held after daemon recovery is released when the command ends", asyn
   await end();
   assert.deepEqual(await claims(), []);
 });
+
+test("a nested shell sent to the background keeps its rule claim", async (t) => {
+  const { bash, claims, end } = await project(t, ["npm test", "db:test"]);
+  await bash("nohup bash -c 'npm test' > log &");
+  await end();
+  assert.deepEqual(await claims(), [["db:test", false]]);
+});

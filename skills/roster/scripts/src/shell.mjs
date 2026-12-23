@@ -193,15 +193,16 @@ export function visitCommands(command, visit, dir) {
   walk(list, visit, undefined, 0);
 }
 
-function walk(commands, visit, on, depth) {
+function walk(commands, visit, on, depth, detached = false) {
   for (const command of commands) {
-    const { stdin, out, scope, background } = command;
+    const { stdin, out, scope } = command;
+    const background = detached || command.background;
     const { name: called, words, args: given, env } = unwrap(command);
     let name = called;
     let args = given;
     const nested = (text, host = on) => {
       const inner = host === on ? Object.create(scope) : {};
-      if (depth < 8) walk(simpleCommands(text, inner), visit, host, depth + 1);
+      if (depth < 8) walk(simpleCommands(text, inner), visit, host, depth + 1, background);
     };
     const hosts = [];
     let remote = "";
