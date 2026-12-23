@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { localPath } from "./src/paths.mjs";
 import { clean } from "./src/board.mjs";
 import { createClient, RosterError } from "./src/client.mjs";
 
@@ -292,7 +293,7 @@ async function main() {
   if (command === "daemon") return daemon(sub || "status", f.dir);
   const client = createClient({ dir: f.dir });
   const { get, post } = client;
-  const cwd = resolve(f.cwd || process.cwd());
+  const cwd = resolve(localPath(f.cwd || process.cwd()));
   const team = f.team || process.env.ROSTER_TEAM;
   switch (command) {
     case "config": {

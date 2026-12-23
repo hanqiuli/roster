@@ -49,16 +49,24 @@ export function createLeases({
   running = () => true,
 }) {
   const waits = (state.waits ??= []);
-  for (const wait of waits) wait.keys = wait.keys.map((k) => normKey(k.key));
+  function restore(k) {
+    const parsed = normKey(k.key);
+    if (process.platform === "win32" && parsed?.scheme === "file" && k.display) {
+      const original = normKey("file:" + k.display);
+      if (original?.key === parsed.key) return original;
+    }
+    return parsed;
+  }
+  for (const wait of waits) wait.keys = wait.keys.map(restore);
   // Older profiles used different spellings for this host and for macOS filenames.
   for (const claim of Object.values(state.claims)) {
     if (!["host", "file"].includes(claim.parsed?.scheme)) continue;
-    claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
+    claim.parsed = restore(claim.parsed) ?? claim.parsed;
     claim.display = claim.parsed.display;
   }
   for (const [id, share] of Object.entries(state.shares)) {
-    const parsed = normKey(share.key);
-    if (!parsed || parsed.key === share.key) continue;
+    const parsed = restore(share);
+    if (!parsed || (parsed.key === share.key && parsed.display === share.display)) continue;
     delete state.shares[id];
     state.shares[JSON.stringify([parsed.key, share.members])] = { ...share, parsed, key: parsed.key, display: parsed.display };
   }
@@ -298,10 +306,9 @@ export function createLeases({
   // A stash or hard reset rewrites every file of a checkout, except in a checkout nested inside it.
   function rewrites(who, tree) {
     const root = tree.display;
-    const onDisk = (path) => (process.platform === "win32" ? path.replace(/^\/(?=\w:)/, "") : path);
-    const checkout = (path) => normKey("file:" + repoRoot(dirname(onDisk(path))))?.display;
+    const checkout = (path) => normKey("file:" + repoRoot(dirname(path)))?.key;
     const hits = conflicts(tree, "x", who).filter(
-      ({ display }) => !display.startsWith(root + "/") || checkout(display) === root,
+      ({ key, display }) => !key.startsWith(tree.key + "/") || checkout(display) === tree.key,
     );
     if (!hits.length) return [];
     const held = hits.slice(0, 3).map((c) => oneLine(c.display, 240) + " (" + c.holder + ")");

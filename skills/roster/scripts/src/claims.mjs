@@ -1,5 +1,6 @@
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import path from "node:path";
+import { localPath } from "./paths.mjs";
 
 const hosts = new Set(["host", "pod", "gpu", "job", "screen", "tmux"]);
 // A claim on this machine means the same under each of its names.
@@ -7,27 +8,27 @@ const here = new Set(["localhost", "127.0.0.1", hostname(), hostname().split("."
 const buckets = new Set(["s3", "gs", "r2"]);
 
 function fileKey(value, hasSlashes) {
-  let name = hasSlashes && !value ? "/" : value;
-  if (name === "~" || name.startsWith("~/")) name = path.join(homedir(), name.slice(1));
+  let name = localPath(hasSlashes && !value ? "/" : value);
   // macOS opens the same file for composed and decomposed accents.
   if (process.platform === "darwin") name = name.normalize("NFC");
   if (process.platform === "win32") {
     name = name.replaceAll("\\", "/");
-    const drive = name.match(/^\/?([A-Za-z]:)\/(.*)$/);
-    if (drive) name = "/" + drive[1].toLowerCase() + path.posix.resolve("/", drive[2].toLowerCase());
+    // Keep the user's spelling for the board. Only the identity is case-insensitive.
+    const drive = name.match(/^\/?([A-Za-z]:)\/(.*)$/) ?? name.match(/^\/([A-Za-z]:)$/);
+    if (drive) {
+      const tail = path.posix.resolve("/", drive[2] || "");
+      const display = (drive[1] + tail).replaceAll("/", "\\");
+      const segs = display.toLowerCase().split("\\").filter(Boolean);
+      return { scheme: "file", authority: "", segs, key: "file:///" + segs.join("/"), display };
+    }
     if (hasSlashes && !name.startsWith("/")) name = "//" + name;
     if (name.startsWith("//")) {
-      const unc = name.toLowerCase().match(/^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/);
+      const unc = name.match(/^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/);
       if (!unc) return null;
-      const segs = [
-        unc[2],
-        ...path.posix
-          .resolve("/", unc[3] || "")
-          .split("/")
-          .filter(Boolean),
-      ];
-      const display = "//" + unc[1] + "/" + segs.join("/");
-      return { scheme: "file", authority: unc[1], segs, key: "file:" + display, display };
+      const tail = path.posix.resolve("/", unc[3] || "");
+      const display = ("//" + unc[1] + "/" + unc[2] + (tail === "/" ? "" : tail)).replaceAll("/", "\\");
+      const [authority, ...segs] = display.slice(2).toLowerCase().split("\\");
+      return { scheme: "file", authority, segs, key: "file://" + authority + "/" + segs.join("/"), display };
     }
   }
   if (!name.startsWith("/")) return null;
@@ -39,6 +40,7 @@ function fileKey(value, hasSlashes) {
 export function normKey(raw) {
   if (typeof raw !== "string" || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(raw)) return null;
   const text = raw.trim();
+  if (process.platform === "win32" && /^(?:[a-z]:[\\/](?!\/)|\\\\|~\\)/i.test(text)) return fileKey(text, false);
   const match = text.match(/^([A-Za-z][A-Za-z0-9+.-]*):(\/\/)?(.*)$/);
   // Without this, a bare path would become a task that no file guard ever meets.
   if (!match && /^~?\/./.test(text)) return fileKey(text, false);

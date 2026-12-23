@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
+import { localPath } from "./paths.mjs";
 
 const OMP_SESSIONS = process.env.ROSTER_OMP_SESSIONS;
 
@@ -145,7 +146,8 @@ function readOmpHeader(fp, size) {
 
 function repoRoot(cwd) {
   let d = cwd && path.isAbsolute(cwd) ? cwd : null;
-  while (d && d !== path.dirname(d) && d !== os.homedir()) {
+  if (d && process.platform === "win32") d = path.resolve(localPath(d));
+  while (d && d !== path.dirname(d) && path.relative(os.homedir(), d) !== "") {
     try {
       if (fs.existsSync(path.join(d, ".git"))) return d;
     } catch {}

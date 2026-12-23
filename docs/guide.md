@@ -100,8 +100,10 @@ independently. `task:build` covers `task:build/tests` and leaves
 | Custom resource | `lab:floor-2/camera-3` | Any new scheme works without code changes |
 | Task | `task:parser/error` | A bare `parser/error` also means this task |
 
-Use absolute paths. On Windows, `file:C:/project/main.ts` and UNC paths
-are supported. Windows drive and UNC paths are lowercased. Paths are
+Use absolute paths. On Windows, `file:C:/project/main.ts`, a bare
+`C:\project\main.ts` and Git Bash's `/c/project/main.ts` identify the same file.
+Roster maps `/tmp` to the Windows temporary directory. It compares drive and
+UNC paths without regard to case and shows native paths on the board. Paths are
 normalized lexically, without following symlinks or resolving hard links.
 Use one spelling for aliases and mounts, including on case-insensitive Macs.
 Resource keys label work. Roster makes no connections to the named hosts or
