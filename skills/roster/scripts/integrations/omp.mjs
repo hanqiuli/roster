@@ -171,6 +171,7 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
     if (!current) return;
     const session = current;
     let text = session.pending;
+    let receivedBrief = false;
     session.pending = "";
     try {
       const brief = await session.peer.get("/brief", {
@@ -180,11 +181,12 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
         mail: 0,
       });
       session.seq = brief.seq;
+      receivedBrief = true;
       text = [text, brief.text].filter(Boolean).join("\n");
     } catch (error) {
       log(error);
     }
-    if (!session.push) {
+    if (!session.push && receivedBrief) {
       try {
         await acknowledge(session);
         const mail = await session.peer.get("/mail", { queuedOnly: 1 });

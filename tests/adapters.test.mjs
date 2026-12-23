@@ -436,3 +436,17 @@ test("hooks report a daemon that ignored the command check", async (t) => {
   process.env.ROSTER_STRICT = "1";
   assert.match((await check()).denial, /restart the daemon/i);
 });
+
+test("omp skips mail when the brief already timed out", async (t) => {
+  const asked = [];
+  const handlers = ompHost(t, {
+    async post() { return { session: "worker", seq: 0 }; },
+    async get(route) {
+      asked.push(route);
+      throw new DOMException("timeout", "TimeoutError");
+    },
+  });
+  await handlers.session_start({}, ctx);
+  await handlers.before_agent_start();
+  assert.deepEqual(asked, ["/brief"]);
+});
