@@ -129,6 +129,22 @@ within one session, or give independent workers their own sessions.
 The [adapter guide](adapters.md) describes which tool arguments can be
 inferred. Supply arrays directly when your host knows the paths.
 
+## Waiting for a claim
+
+`POST /claim` takes one `key`, or several as `keys` that are granted
+together. Without `wait` an overlap returns HTTP 409 with `conflicts`,
+`advice` and in `wait` the command that stands in line. With `wait` in
+seconds, at most 55 per request, the session joins the line and the reply
+comes when it is served.
+
+If the time runs out the reply is HTTP 202 with `granted: false` and
+`place`, the number in line. The place is kept. Send the same request
+again to keep listening. If nobody is listening when the claim is granted,
+the session gets mail of kind `granted`. HTTP 409 with `circle` lists the
+sessions of a wait that would never end. `/release` gives up a place if the
+session does not hold the key. `/board` lists the line under `waits`. One
+session can hold 32 places, and a profile 1,000.
+
 ## HTTP from another language
 
 Start a dedicated daemon with `roster daemon start`. Read `port` and

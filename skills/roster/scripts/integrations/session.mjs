@@ -108,8 +108,9 @@ export function participant(client, hsid, describe, joined, session, signal) {
       .join(", ");
     const rule = needs.find((n) => n.key.key === result.key);
     const why = rule ? '. A rule in ' + basename(rule.file) + ' says "' + rule.run + '" needs it' : "";
+    const [reason, ...advice] = result.warn ?? [];
     return {
-      denial: (result.warn?.join(" | ") || result.error || "File claimed by " + (holders || "another session")) + why,
+      denial: [(reason || result.error || "File claimed by " + (holders || "another session")) + why, ...advice].join("\n"),
     };
   }
 

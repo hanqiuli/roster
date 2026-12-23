@@ -78,6 +78,14 @@ export function relation(a, b) {
   return a.segs.length < b.segs.length ? "a-anc" : "b-anc";
 }
 
+// A shared parent allows work on a child. An exclusive parent locks its whole subtree.
+export function clashes(a, aMode, b, bMode) {
+  const rel = relation(a, b);
+  if (!rel) return false;
+  if (rel === "eq") return aMode === "x" || bMode === "x";
+  return (rel === "a-anc" ? aMode : bMode) === "x";
+}
+
 function branch() {
   return { children: new Map(), entries: new Map() };
 }

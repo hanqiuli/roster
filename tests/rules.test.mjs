@@ -52,9 +52,9 @@ test("a rule holds the key while the command runs and refuses it to peers", asyn
   assert.deepEqual(await claims(), []);
 
   await hold("port:3000", { note: "demo" });
-  assert.equal(
+  assert.match(
     await denial("npm run e2e"),
-    'roster: port:3000 is claimed by peer (demo, now). A rule in .roster.json says "npm run e2e" needs it',
+    /^roster: port:3000 is claimed by peer \(demo, now\)\. A rule in \.roster\.json says "npm run e2e" needs it\nTo wait for it, run: /,
   );
   await box.request("/release", { session: "peer", key: "port:3000" });
 

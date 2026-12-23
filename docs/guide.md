@@ -117,6 +117,8 @@ roster release --session writer --key task:parser
 - A shared claim (`s`) allows other shared claims on the same key and
   independent work on its children. Exclusive access to that exact key
   still conflicts.
+- Repeat `--key` to claim several resources together. You get all of them
+  or none.
 - `touch` records activity and returns warnings. It grants no ownership.
 - `--ttl` is in minutes. An explicit claim without a time limit lasts
   until released or its session ends. Repeating a claim renews the same
@@ -125,6 +127,32 @@ roster release --session writer --key task:parser
   by `claim` so an old cleanup cannot release a newer grant.
 - For an edit spanning multiple files use [`POST /guard`](api.md#guarding-an-edit).
   All file checks run before any of the files are granted.
+
+### Waiting in line
+
+Add `--wait` to stand in line instead of asking again. Every refusal ends
+with the exact command.
+
+```sh
+roster claim --session tests --key port:3000 --key db:local --wait
+roster claim --session tests --key port:3000 --wait 20
+roster release --session tests --key port:3000
+```
+
+- The command returns when all keys are yours. Without a number it waits
+  100 seconds. Then it exits with code 75 and prints your number in line.
+- Your place is kept after that, also through a daemon restart. When the keys
+  are free, roster claims them for you and sends you mail. `--wait 0` takes a place
+  and returns at once.
+- Requests that overlap are served first come, first served. A later claim
+  or edit waits behind an earlier one, even if the key is free at that moment.
+- `release` gives up a place. A session that ends loses its places.
+- A wait that could never end is refused with the names in the circle, for
+  example when you hold what the owner is waiting for. Such a check sees only
+  claims and places in this profile.
+- A claim granted by mail counts as yours until you release it or leave.
+  Release it if you no longer need it.
+- An expired claim is noticed at the next sweep, up to 15 seconds later.
 
 When a user explicitly requests that two agents edit the **same** files,
 `share` records that instruction and allows both members to hold claims

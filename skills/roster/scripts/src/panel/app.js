@@ -14,7 +14,7 @@ function readKey() {
 readKey();
 const fields = {
   sessions: ["id", "harness", "task", "focus", "team", "repo"],
-  claims: ["display", "holder", "mode"],
+  claims: ["display", "holder", "mode", "keys", "who"],
   dispatches: ["id", "from", "to", "title", "status"],
   forums: ["channel", "latestTitle", "latestAuthor"],
 };
@@ -101,6 +101,13 @@ function row(item, counts) {
       work,
       status(item.status, item.lastBeat),
     );
+  } else if (item.keys) {
+    el.classList.add("resource");
+    el.append(
+      pair(node("code", item.keys.join(", ")), "Waiting for " + (item.behind.join(", ") || "its turn")),
+      identity(item.who),
+      pair("Number " + item.place + " in line", ago(item.since)),
+    );
   } else if (view === "claims") {
     el.classList.add("resource");
     el.append(
@@ -140,9 +147,10 @@ function update(list, items) {
 function render() {
   if (!data) return;
   const filter = $("input").value.trim().toLowerCase();
-  const items = data[view].filter((item) =>
+  const all = view === "claims" ? [...data.claims, ...(data.waits ?? [])] : data[view];
+  const items = all.filter((item) =>
     selectedHolder
-      ? item.holder === selectedHolder
+      ? (item.holder ?? item.who) === selectedHolder
       : !filter ||
         fields[view].some((k) =>
           String(item[k] ?? "")

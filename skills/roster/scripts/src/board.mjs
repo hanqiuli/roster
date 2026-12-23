@@ -32,6 +32,13 @@ export function formatBoard(data, claimsOf) {
       `- \`${c.display || c.key}\` [${c.mode || "x"}] to **${c.holder}** since ${age(c.since)} · epoch ${c.epoch}${c.note ? ` · ${c.note}` : ""}`,
     );
   if (!data.claims.length) L.push("- none");
+  if (data.waits.length) {
+    L.push("", `## Waiting in line (${data.waits.length})`);
+    for (const w of data.waits)
+      L.push(
+        `- **${w.who}** is number ${w.place} for ${w.keys.map((k) => `\`${k}\``).join(", ")} [${w.mode}], behind ${w.behind.join(", ") || "no one"} since ${age(w.since)}${w.note ? ` · ${w.note}` : ""}`,
+      );
+  }
   const openDispatches = data.dispatches.filter((d) => d.status !== "done" && d.status !== "failed");
   if (openDispatches.length) {
     L.push("", `## Active dispatches (${openDispatches.length})`);

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createClient, RosterError } from "./src/client.mjs";
 
 const usage = [
@@ -14,8 +15,10 @@ const usage = [
   "  join --task TEXT                  Register a manual session",
   "  beat [--task TEXT] [--focus TEXT] Update your presence",
   "  whoami | brief | peers | board    Check status and changes",
-  "  claim --key KEY [--mode x|s] [--ttl MINUTES] [--note TEXT]",
-  "  release --key KEY [--epoch N]     Release a claim, optionally checking its epoch",
+  "  claim --key KEY [--key KEY ...] [--mode x|s] [--ttl MINUTES] [--note TEXT] [--wait [SECONDS]]",
+  "                                    Claim all keys or none. --wait stands in line, 100 seconds by default",
+  "  release --key KEY [--key KEY ...] [--epoch N]",
+  "                                    Release claims, or give up a place in line",
   "  touch --key KEY [--key KEY ...]   Record use and check for warnings",
   "  share --key file:/path --with ID[,ID] --user QUOTE",
   "  unshare --key file:/path          End co-ownership",
@@ -68,7 +71,7 @@ const allowed = {
   hook: "harness",
   panel: "no-open",
   events: "after wait topic",
-  claim: "key note mode quiet ttl",
+  claim: "key note mode quiet ttl wait",
   release: "key note epoch",
   touch: "key",
   share: "key with user",
@@ -114,6 +117,29 @@ function validateArgs(f, args, tokens) {
   if (command === "done" && f.status !== undefined) {
     if (!["done", "failed"].includes(f.status) || f.failed)
       throw new TypeError("Choose --failed or --status done|failed");
+  }
+}
+
+// In claim --wait the number is optional. The default ends before common tool time limits.
+function withDefaultWait(args) {
+  const at = args.indexOf("--wait");
+  if (args[0] !== "claim" || at < 0 || /^\d/.test(args[at + 1] ?? "")) return args;
+  return args.with(at, "--wait=100");
+}
+
+// Asks again until the claim is granted or the time is up. The daemon keeps the place
+// between requests, also while it restarts.
+async function claimInLine(client, ask, seconds) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const left = Math.max(0, (end - Date.now()) / 1000);
+    try {
+      const result = await client.post("/claim", { ...ask, wait: Math.min(50, left) });
+      if (result.granted || left <= 50) return result;
+    } catch (error) {
+      if (left < 1 || (error.status && error.status !== 503)) throw error;
+      await delay(500);
+    }
   }
 }
 
@@ -186,7 +212,7 @@ async function explain(words, cwd, client, f) {
   ]);
   const { needs, problems } = rulesForCommand(command, cwd, client.dir);
   const { check = [] } = commandChecks(command, cwd);
-  const { claims } = await client.get("/board");
+  const { claims, waits = [] } = await client.get("/board");
   const session = f.session || process.env.ROSTER_SESSION || (await inferSession(client));
   const wanted = [
     ...check.map((key) => ({ key: normKey(key), why: "the command names it", then: "checked, not claimed" })),
@@ -199,7 +225,9 @@ async function explain(words, cwd, client, f) {
   const results = wanted.map(({ key, why, then }, i) => {
     const alone = i >= check.length || key.scheme === "file";
     const holder = claims.find((c) => c.holder !== session && relation(normKey(c.key), key) && (alone || c.mode === "x"))?.holder;
-    return { key: key.display, why, result: holder ? "refused, " + holder + " holds it" : then };
+    const first = i >= check.length && waits.find((w) => w.who !== session && w.keys.some((k) => relation(normKey(k), key)))?.who;
+    const refused = holder ? holder + " holds it" : first && first + " waits in line for it";
+    return { key: key.display, why, result: refused ? "refused, " + refused : then };
   });
   if (f.json) return { refused: results.some((r) => r.result.startsWith("refused")), results, problems };
   const lines = results.map((r) => r.key + "  " + r.result + ". " + r.why[0].toUpperCase() + r.why.slice(1) + ".");
@@ -236,7 +264,12 @@ function forumText(data) {
 }
 
 async function main() {
-  const { values: f, positionals, tokens } = parseArgs({ options, allowPositionals: true, tokens: true });
+  const { values: f, positionals, tokens } = parseArgs({
+    options,
+    args: withDefaultWait(process.argv.slice(2)),
+    allowPositionals: true,
+    tokens: true,
+  });
   const [command, sub, arg] = positionals;
   if (f.version) return version;
   if (!command || command === "help" || f.help) return usage;
@@ -386,7 +419,7 @@ async function main() {
     (f.all && command === "dispatches" ? undefined : await inferSession(client));
   if (command !== "dispatches" && (command !== "forum" || sub === "post")) need("session", session);
   const key = () => {
-    if (f.key?.length > 1) throw new TypeError("Only touch accepts multiple keys");
+    if (f.key?.length > 1) throw new TypeError("Only claim, release and touch accept multiple keys");
     return need("key", f.key?.[0]);
   };
   const body = () => {
@@ -425,17 +458,23 @@ async function main() {
         after: f.after,
         mail: !f["no-mail"],
       });
-    case "claim":
-      return post("/claim", {
+    case "claim": {
+      const keys = need("key", f.key);
+      const ask = {
         session,
-        key: key(),
+        ...(keys.length > 1 ? { keys } : { key: keys[0] }),
         note: f.note,
         mode: f.mode,
         quiet: f.quiet,
         ttlMs: f.ttl === undefined ? undefined : number("ttl", f.ttl, Number.MIN_VALUE) * 60000,
-      });
+      };
+      if (f.wait === undefined) return post("/claim", ask);
+      const result = await claimInLine(client, ask, number("wait", f.wait));
+      if (!result.granted) process.exitCode = 75;
+      return result;
+    }
     case "release":
-      return post("/release", { session, key: key(), note: f.note, epoch: number("epoch", f.epoch, 1) });
+      return post("/release", { session, ...(f.key?.length > 1 ? { keys: f.key } : { key: key() }), note: f.note, epoch: number("epoch", f.epoch, 1) });
     case "touch":
       return post("/touch", { session, keys: need("key", f.key) });
     case "share":

@@ -35,7 +35,17 @@ const {
   releaseAllOf: releaseClaims,
   endCalls,
   prune,
-} = createLeases({ state, save, isLive, emit, markClaim });
+  line,
+} = createLeases({
+  state,
+  save,
+  isLive,
+  emit,
+  markClaim,
+  commit,
+  longPoll,
+  running: () => !closing && !storageFailure,
+});
 const { WAKE_HARNESSES, scheduleWake, wakeSweep, normTmux } = createWake({
   state,
   save,
@@ -470,6 +480,7 @@ export function panelBoard() {
       lastBeat,
     })),
     claims: rows.claims.map(({ display, holder, mode, since, auto }) => ({ display, holder, mode, since, auto })),
+    waits: rows.waits.map(({ who, keys, mode, since, place, behind }) => ({ who, keys, mode, since, place, behind })),
     dispatches: rows.dispatches.map(({ id, status, from, to, title, ts }) => ({
       id,
       status,
@@ -503,6 +514,7 @@ function board(format) {
       .slice(-5),
     passive: Object.values(state.passive),
     claims: Object.values(state.claims).map(({ parsed, ...claim }) => ({ ...claim, key: parsed.key })),
+    waits: line(),
     shares: Object.values(state.shares).map(({ parsed, ...sh }) => sh),
     touches: Object.values(state.touches)
       .map((t) => ({ key: t.raw || t.key, by: Object.keys(t.by) }))

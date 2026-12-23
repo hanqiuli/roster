@@ -53,6 +53,8 @@ for (const field of [
 for (const field of ["seq", "epoch", "dispatchSeq"]) {
   if (!Number.isSafeInteger(state[field]) || state[field] < 0) throw new Error("Invalid state counter " + field);
 }
+state.waits ??= [];
+if (!Array.isArray(state.waits)) throw new Error("Invalid waits in state.json");
 if (!Array.isArray(state.events)) throw new Error("Invalid events in state.json");
 
 function replace(path, text) {

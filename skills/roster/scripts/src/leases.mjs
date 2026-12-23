@@ -1,37 +1,106 @@
 import { dirname } from "node:path";
 import { age, inert } from "./board.mjs";
-import { ClaimIndex, normKey, relation } from "./claims.mjs";
+import { ClaimIndex, clashes, normKey, relation } from "./claims.mjs";
 import { setting } from "./config.mjs";
 import { repoRoot } from "./presence.mjs";
+import { createQueue } from "./queue.mjs";
 
 const leaseMs = setting("LEASE_MS", 45 * 60_000);
 const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
 const bad = (error) => ({ error, code: 400 });
+const MAX_PLACES = 1000;
+const MAX_PLACES_EACH = 32;
 function grantKey(raw) {
   const key = normKey(raw);
   return key && key.key.length <= 8192 ? key : null;
 }
 
-
-function describe(want, hits) {
-  const lines = hits.slice(0, 3).map((c) => {
-    const through = c.key === want.key ? "" : " through " + c.display;
-    const about = [inert(c.note).replace(/\s+/g, " ").slice(0, 120), age(c.since)].filter(Boolean).join(", ");
-    return inert(want.display) + " is claimed by " + c.holder + inert(through) + " (" + about + ")";
+// Text for the agent that was refused: who is in the way, with what purpose, since when.
+function describe(blockers) {
+  const lines = blockers.slice(0, 3).map(({ want, claim, wait }) => {
+    const { note, since } = claim ?? wait;
+    const about = [inert(note).replace(/\s+/g, " ").slice(0, 120), age(since)].filter(Boolean).join(", ");
+    const through = !claim || claim.key === want.key ? "" : " through " + claim.display;
+    const who = claim ? " is claimed by " + claim.holder + inert(through) : " goes first to " + wait.who + ", who waits in line";
+    return inert(want.display) + who + " (" + about + ")";
   });
-  if (hits.length > 3) lines.push(hits.length - 3 + " more claims overlap");
+  if (blockers.length > 3) lines.push(blockers.length - 3 + " more claims overlap");
   return lines.join(". ");
 }
 
-export function createLeases({ state, emit, isLive, save, markClaim }) {
+function command(action, { who, keys, mode = "x" }) {
+  const quote = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replaceAll("'", "'\\''") + "'");
+  const list = keys.map((k) => " --key " + quote((k.scheme === "file" ? "file:" : "") + k.display)).join("");
+  return "roster " + action + " --session " + who + list + (mode === "s" ? " --mode s" : "");
+}
+
+export function createLeases({
+  state,
+  emit,
+  isLive,
+  save,
+  markClaim,
+  commit = save,
+  longPoll = (check) => check(true),
+  running = () => true,
+}) {
+  const waits = (state.waits ??= []);
+  for (const wait of waits) wait.keys = wait.keys.map((k) => normKey(k.key));
   // A stored host claim can predate the common name for this machine.
   for (const claim of Object.values(state.claims))
     if (claim.parsed?.scheme === "host") claim.parsed = normKey(claim.parsed.key) ?? claim.parsed;
   const index = new ClaimIndex(state.claims);
 
+  const queue = createQueue({ waits, holders, shares });
+  const polls = new Map();
+  const grants = new WeakMap();
+
+  // Serves the line once the current request has finished changing claims.
+  let scheduled = false;
+  function settleLater() {
+    if (scheduled || !waits.length) return;
+    scheduled = true;
+    queueMicrotask(settle);
+  }
+
+  function settle() {
+    scheduled = false;
+    if (!running()) return;
+    let changed = false;
+    for (const wait of [...waits]) {
+      const live = isLive(wait.who);
+      if (live && (holders(wait).length || queue.ahead(wait, waits.indexOf(wait)).length)) continue;
+      changed = true;
+      queue.leave((w) => w === wait);
+      if (!live) continue;
+      grants.set(wait, grant(wait));
+      if (!polls.has(wait)) tell(wait);
+    }
+    if (!changed) return;
+    try {
+      commit(true);
+    } catch (error) {
+      console.error("Cannot save the line:", error.message);
+    }
+  }
+
+  // A session that stopped listening learns about its claim by mail, which can also wake it.
+  function tell(wait) {
+    const names = wait.keys.map((k) => k.display).join(", ");
+    emit({
+      from: "roster",
+      to: wait.who,
+      topic: "claims",
+      kind: "granted",
+      key: wait.keys[0].key,
+      body: "Your turn. You now hold " + names + ". When you are done, run: " + command("release", { ...wait, mode: "x" }),
+    });
+  }
+
   function remove(slot) {
     index.delete(slot);
     markClaim(slot);
+    settleLater();
   }
 
   function shares(who, other, a, b) {
@@ -63,6 +132,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
 
   function releaseAllOf(id, why) {
     for (const [slot, c] of index.owned(id)) drop(slot, c, why);
+    if (queue.leave((wait) => wait.who === id)) settleLater();
     for (const [key, share] of Object.entries(state.shares)) {
       share.members = share.members.filter((member) => member !== id);
       if (share.members.length < 2) delete state.shares[key];
@@ -74,11 +144,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     const now = Date.now();
     for (const [slot, c] of index.related(want)) {
       if (prune(slot, c, now) || c.holder === who) continue;
-      const rel = relation(want, c.parsed);
-      // A shared parent allows work on a child. An exclusive parent locks its whole subtree.
-      const blocked =
-        rel === "eq" ? mode === "x" || c.mode === "x" : rel === "b-anc" ? c.mode === "x" : mode === "x";
-      if (!blocked || shares(who, c.holder, want, c.parsed)) continue;
+      if (!clashes(want, mode, c.parsed, c.mode) || shares(who, c.holder, want, c.parsed)) continue;
       hits.push({
         key: c.parsed.key,
         display: c.parsed.display,
@@ -92,15 +158,91 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     return hits;
   }
 
-  function deny(want, hits) {
+  function holders({ who, keys, mode }) {
+    return keys.flatMap((want) => conflicts(want, mode, who).map((claim) => ({ want, claim })));
+  }
+
+  function deny(ask, blockers) {
+    const [{ want }] = blockers;
+    const first = blockers.filter((b) => b.wait).map((b) => b.wait.who);
     return {
       granted: false,
       key: want.key,
       display: want.display,
       code: 409,
-      conflicts: hits,
-      advice: describe(want, hits),
+      conflicts: blockers.filter((b) => b.claim).map((b) => b.claim),
+      ...(first.length && { waiting: [...new Set(first)] }),
+      advice: describe(blockers),
+      wait: command("claim", ask) + " --wait",
     };
+  }
+
+  function grant({ who, keys, mode, note, ttlMs }, quiet) {
+    const claims = keys.map((want) => acquire(who, want, { mode, note, ttlMs: ttlMs ?? undefined, quiet }));
+    return claims.length > 1 ? { granted: true, claims } : claims[0];
+  }
+
+  // Keeps a place in line and answers when it is served or the time is up.
+  async function wait(ask, seconds, response) {
+    let place = queue.find(ask);
+    if (!place) {
+      const circle = queue.circle(ask);
+      if (circle) {
+        const links = circle.slice(1).map((name, i) => circle[i] + " waits for " + name);
+        const advice = "Waiting would never end: " + links.join(", ") + ". Release a claim first";
+        return { granted: false, code: 409, circle, conflicts: holders(ask).map((b) => b.claim), advice };
+      }
+      if (waits.length >= MAX_PLACES || waits.filter((w) => w.who === ask.who).length >= MAX_PLACES_EACH)
+        return { granted: false, code: 429, error: "Too many places in line" };
+      place = ask;
+      queue.join(place);
+      commit(true);
+    }
+    polls.set(place, (polls.get(place) ?? 0) + 1);
+    const check = (final) => {
+      if (grants.has(place)) return grants.get(place);
+      if (!running()) return { granted: false, code: 503, error: "Daemon is restarting" };
+      if (!waits.includes(place)) return { granted: false, code: 409, error: "This place in line was given up" };
+      return final ? inLine(place) : null;
+    };
+    try {
+      return await longPoll(check, Math.min(seconds, 55) * 1000, response, ask.who);
+    } finally {
+      const left = polls.get(place) - 1;
+      if (left) polls.set(place, left);
+      else polls.delete(place);
+      if (!left && grants.has(place) && response?.destroyed) tell(place);
+    }
+  }
+
+  function inLine(place) {
+    const at = waits.indexOf(place);
+    const number = 1 + queue.ahead(place, at).length;
+    const { wait: again, conflicts: held, waiting, advice } = deny(place, queue.blockers(place, at));
+    const text = "You are number " + number + " in line. " + advice + ". Your place is kept, and roster sends you mail when it is your turn. To give it up, run: ";
+    const { key, display } = place.keys[0];
+    return {
+      granted: false,
+      code: 202,
+      place: number,
+      ...(place.keys.length > 1 ? { keys: place.keys.map((k) => k.display) } : { key, display }),
+      conflicts: held,
+      ...(waiting && { waiting }),
+      advice: text + command("release", { ...place, mode: "x" }),
+      wait: again,
+    };
+  }
+
+  function line() {
+    return waits.map((place, i) => ({
+      who: place.who,
+      keys: place.keys.map((k) => k.display),
+      mode: place.mode,
+      note: place.note,
+      since: place.since,
+      place: 1 + queue.ahead(place, i).length,
+      behind: [...queue.names(place, i)],
+    }));
   }
 
   // A stash or hard reset rewrites every file of a checkout, except in a checkout nested inside it.
@@ -201,7 +343,14 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
   function release(who, want, autoOnly, note, epoch) {
     const { x, s } = index.slots(want, who);
     const mine = [...x, ...s].filter((key) => state.claims[key]?.holder === who);
-    if (!mine.length) return { ok: false, error: "No matching claim held by " + who, code: 404 };
+    if (!mine.length) {
+      if (!autoOnly && queue.leave((w) => w.who === who && w.keys.some((k) => k.key === want.key))) {
+        settleLater();
+        commit(true);
+        return { ok: true, place: "given up" };
+      }
+      return { ok: false, error: "No matching claim held by " + who, code: 404 };
+    }
     const slots = epoch == null ? mine : mine.filter((key) => state.claims[key].epoch === epoch);
     if (!slots.length) return { ok: false, error: "Stale claim epoch", code: 409 };
     const drop = autoOnly ? slots.filter((slot) => state.claims[slot].auto) : slots;
@@ -252,18 +401,24 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     return Array.from(index.owned(id), ([, c]) => c.parsed.display);
   }
 
-  function refuse(want, hits) {
-    const denial = deny(want, hits);
-    return { ...denial, warn: [denial.advice] };
+  function refuse(ask, blockers) {
+    const denial = deny(ask, blockers);
+    return { ...denial, warn: [denial.advice, "To wait for it, run: " + denial.wait] };
   }
 
   const handlers = {
-    "POST /claim"(b) {
-      const want = grantKey(b.key);
-      if (!want) return bad("Invalid key. Use file:/absolute/path, pod:host, or task:slug.");
+    "POST /claim"(b, response) {
+      const keys = [...new Map((b.keys ?? [b.key]).map(grantKey).map((k) => [k?.key, k])).values()];
+      if (!keys.length || keys.includes(null))
+        return bad("Invalid key. Use file:/absolute/path, pod:host, or task:slug.");
       if (b.mode !== undefined && b.mode !== "x" && b.mode !== "s") return bad("Mode must be x or s");
-      const hits = conflicts(want, b.mode || "x", b.session);
-      return hits.length ? deny(want, hits) : acquire(b.session, want, b);
+      const { session: who, mode = "x", note = "", ttlMs = null } = b;
+      const ask = { who, keys, mode, note, ttlMs, since: Date.now() };
+      const place = queue.find(ask);
+      const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
+      if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
+      if (place) queue.leave((w) => w === place);
+      return grant(ask, b.quiet);
     },
 
     // files are claimed for editing, hold until the tool call ends, and background until
@@ -277,18 +432,16 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       if (paths.some((k) => k?.scheme !== "file") || remote.includes(null)) return bad("Invalid guard key");
       const edits = [...new Map(paths.map((file) => [file.key, file])).values()];
       // The full check and all grants run synchronously in one turn of the event loop.
-      for (const file of edits) {
-        const hits = conflicts(file, "x", session);
-        if (hits.length) return refuse(file, hits);
+      for (const key of [...edits, ...during, ...lasting]) {
+        const ask = { who: session, keys: [key], mode: "x" };
+        const blockers = queue.blockers(ask);
+        if (blockers.length) return refuse(ask, blockers);
       }
       for (const key of check.map(normKey).filter(Boolean)) {
         // A shared claim protects a file's content. It does not reserve a port, GPU or prefix.
         const hits = conflicts(key, "x", session).filter((c) => key.scheme === "file" || c.mode === "x");
-        if (hits.length) return refuse(key, hits);
-      }
-      for (const key of [...during, ...lasting]) {
-        const hits = conflicts(key, "x", session);
-        if (hits.length) return refuse(key, hits);
+        if (hits.length)
+          return refuse({ who: session, keys: [key] }, hits.map((claim) => ({ want: key, claim })));
       }
       const { warn } = touch(session, [...edits, ...remote]);
       for (const key of during) holdForCall(session, key, call || "call", note);
@@ -323,8 +476,15 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
         });
         return { ok: true, released: released.map((k) => k.display) };
       }
-      const want = normKey(b.key);
-      if (!want) return bad("Invalid release key");
+      const wants = (b.keys ?? [b.key]).map(normKey);
+      if (!wants.length || wants.includes(null)) return bad("Invalid release key");
+      const [want, ...more] = wants;
+      if (more.length) {
+        if (b.epoch != null) return bad("An epoch belongs to a single key");
+        const results = wants.map((k) => release(b.session, k, false, b.note));
+        const released = wants.filter((_, i) => results[i].ok).map((k) => k.display);
+        return released.length ? { ok: true, released } : results[0];
+      }
       return release(b.session, want, b.autoOnly, b.note, b.epoch);
     },
 
@@ -399,5 +559,14 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     },
   };
 
-  return { routes: handlers, claimsOf, releaseAllOf, endCalls, prune, hasClaim: (key) => index.hasExact(normKey(key)) };
+  settleLater();
+  return {
+    routes: handlers,
+    claimsOf,
+    releaseAllOf,
+    endCalls,
+    prune,
+    line,
+    hasClaim: (key) => index.hasExact(normKey(key)),
+  };
 }

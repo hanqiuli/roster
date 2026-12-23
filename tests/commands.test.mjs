@@ -206,7 +206,10 @@ test("a command is refused for a port, prefix or GPU a peer holds exclusively, t
   await hold("s3://bucket/data/train");
   await hold("gpu:" + hostname() + ":0");
   await hold("pod:box");
-  assert.equal(await denial("npm run dev -- --port 3000"), "roster: port:3000 is claimed by peer (checkout demo, now)");
+  assert.match(
+    await denial("npm run dev -- --port 3000"),
+    /^roster: port:3000 is claimed by peer \(checkout demo, now\)\nTo wait for it, run: roster claim --session \S+ --key port:3000 --wait$/,
+  );
   assert.match(await denial("aws s3 rm s3://bucket/data --recursive"), /claimed by peer through s3:\/\/bucket\/data\/train/);
   assert.match(await denial("aws s3 cp a s3://bucket/data/train/a"), /claimed by peer through/);
   assert.match(await denial("CUDA_VISIBLE_DEVICES=0 python train.py"), /^roster: gpu:localhost:0 is claimed/);
