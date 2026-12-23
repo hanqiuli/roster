@@ -109,3 +109,13 @@ test("a shortened host preview tells the user how to retrieve the exact body", a
   const result = await request("/inbox?session=reader&after=" + (seq - 1));
   assert.equal(result.messages[0].body, body);
 });
+
+test("a letter to one peer is not listed as a decision or handoff for everyone", async (t) => {
+  const { request } = await setup(t);
+  await request("/post", { ...note, kind: "decision" });
+  await request("/post", { ...note, kind: "handoff", key: "task:build" });
+  await request("/post", { ...sender, kind: "decision", body: "Use tabs" });
+  const { decisions, handoffs } = await request("/board");
+  assert.deepEqual(decisions.map((e) => e.body), ["Use tabs"]);
+  assert.deepEqual(handoffs, []);
+});

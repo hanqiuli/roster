@@ -532,8 +532,10 @@ function board(format) {
       .filter((t) => t.by.length > 1),
     dispatches: allDispatches.slice(0, 40),
     forums,
-    decisions: state.events.filter((e) => e.kind === "decision").slice(-15),
-    handoffs: state.events.filter((e) => e.kind === "handoff" && !e.taken && !hasClaim(e.key)).slice(-10),
+    decisions: state.events.filter((e) => e.to === "*" && e.kind === "decision").slice(-15),
+    handoffs: state.events
+      .filter((e) => e.to === "*" && e.kind === "handoff" && !e.taken && !hasClaim(e.key))
+      .slice(-10),
     recent: state.events.slice(-20),
     seq: state.seq,
   };
