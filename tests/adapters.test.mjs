@@ -262,7 +262,7 @@ test("strict mode blocks unidentified writes, including a failed hook state save
     assert.deepEqual(await attempt(edit), ["deny"]);
     assert.deepEqual(await attempt(event), ["deny"]);
     assert.deepEqual(await attempt({ ...event, tool_input: {} }), ["deny"]);
-    assert.deepEqual(await attempt({ ...event, agent_id: "child" }), []);
+    assert.deepEqual(await attempt({ ...event, agent_id: "child" }), ["deny"]);
   }
   const agy = { hookEventName: "PreToolUse", toolCall: { name: "write_to_file", args: { TargetFile: "a" } } };
   const strict = { ROSTER_STRICT: "1" };

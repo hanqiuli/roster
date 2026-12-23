@@ -35,3 +35,24 @@ test("a Codex patch is guarded when the host sends it as a command", async (t) =
   assert.equal(await decision("codex", "PreToolUse", patch("free.txt")), undefined);
   assert.ok((await claims()).some(([file, holder]) => file === join(box.dir, "free.txt") && holder !== "peer"));
 });
+
+// Claude Code 2.1.356 and Codex 0.177.4 send the parent's session_id plus the child's agent_id.
+test("a subagent edit is checked and claimed under its parent session", async (t) => {
+  const { box, hook, decision, claims } = await hosted(t);
+  await box.request("/claim", { session: "peer", key: "file:" + join(box.dir, "held.txt") });
+  const child = (file) => ({ agent_id: "child", tool_name: "Write", tool_input: { file_path: file } });
+  for (const harness of ["claude", "codex"]) {
+    await hook(harness, "SessionStart");
+    const { sessions } = await box.request("/peers");
+    const parent = sessions.find((s) => s.harness === harness).id;
+    assert.equal(await decision(harness, "PreToolUse", child("held.txt")), "deny");
+    assert.equal(await decision(harness, "PreToolUse", child(harness + ".txt")), undefined);
+    assert.ok((await claims()).some(([f, who]) => f === join(box.dir, harness + ".txt") && who === parent));
+    // Mail belongs to the main thread. A child must not consume it or end the parent's turn.
+    await box.request("/post", { session: "peer", to: parent, body: "for the main thread" });
+    for (const event of ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionEnd"])
+      assert.deepEqual(await hook(harness, event, child(harness + ".txt")), [], event);
+    assert.equal((await box.request("/mail?session=" + parent)).messages.length, 1);
+    assert.equal((await box.request("/peers")).sessions.length, sessions.length);
+  }
+});

@@ -96,13 +96,10 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   }
   const event = p.hook_event_name;
   const sid = p.session_id || p.agent_id;
-  if (
-    !event ||
-    (p.agent_id && p.session_id && p.agent_id !== p.session_id) ||
-    p.is_subagent ||
-    p.parent_session_id
-  )
-    return;
+  // Hosts report a subagent under its parent's session ID. Check its tools for the
+  // parent, and leave mail, briefs and turn state to the main thread.
+  const child = !!(p.agent_id && p.session_id && p.agent_id !== p.session_id);
+  if (!event || (child && event !== "PreToolUse") || p.is_subagent || p.parent_session_id) return;
   if (!sid) {
     if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(p.tool_name, p.tool_input)) {
       await emit({
@@ -176,7 +173,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   } else if (event !== "PostToolUse") return;
 
   // A failed mail check must never block a tool.
-  const mail = await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);
+  const mail = child ? null : await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);
   if (mail?.text) context.push(mail.text);
   if (!context.length) return;
   if (context.length) result.additionalContext = context.join("\n");
