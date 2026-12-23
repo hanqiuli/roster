@@ -55,7 +55,7 @@ function gitTargets(args, dir) {
 }
 
 // Returns the files a simple command would write, and a repository it would rewrite as a whole.
-export function writeTargets({ name, args, out, dir }) {
+export function writeTargets({ name, args, out, dir, redirectDir = dir }) {
   const at = (names) => names.map((word) => literalPath(word, dir));
   let files = [];
   let tree;
@@ -70,5 +70,6 @@ export function writeTargets({ name, args, out, dir }) {
     const { from, to } = copied(args, dir);
     files = [...from, ...to];
   } else if (name === "git") ({ files = [], tree } = gitTargets(args, dir));
-  return { files: [...at(out), ...files].filter((path) => path && !path.startsWith("/dev/")), tree };
+  const redirects = out.map((word) => literalPath(word, redirectDir));
+  return { files: [...redirects, ...files].filter((path) => path && !path.startsWith("/dev/")), tree };
 }

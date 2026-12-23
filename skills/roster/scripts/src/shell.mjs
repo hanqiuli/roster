@@ -167,8 +167,9 @@ export function operands(args, value, limit = Infinity) {
 }
 
 
-function unwrap({ words }) {
+function unwrap({ words, scope }) {
   const env = {};
+  let dir = scope.dir;
   let at = 0;
   let name;
   for (; at < words.length; at++) {
@@ -181,12 +182,19 @@ function unwrap({ words }) {
     const valued = WRAPPERS.get(name);
     if (valued === undefined) break;
     if (name === "command" && /^-[pvV]*[vV]/.test(words[at + 1])) break;
-    for (; words[at + 1]?.startsWith("-"); at++)
-      if (words[at + 1].length === 2 && valued.includes(words[at + 1][1])) at++;
+    for (; words[at + 1]?.startsWith("-"); at++) {
+      const option = words[at + 1];
+      const chdir = name === "env" ? "-C" : name === "sudo" ? "-D" : null;
+      if (chdir && (option === chdir || option === "--chdir")) {
+        dir = literalPath(words[at + 2], dir);
+        at++;
+      } else if (chdir && option.startsWith("--chdir=")) dir = literalPath(option.slice(8), dir);
+      else if (option.length === 2 && valued.includes(option[1])) at++;
+    }
     if (name === "timeout") at++;
     name = undefined;
   }
-  return { name, words: words.slice(at), args: words.slice(at + 1), env };
+  return { name, words: words.slice(at), args: words.slice(at + 1), env, dir };
 }
 
 // Only literal names can be resolved. Variables, globs and lists depend on the running shell.
@@ -209,11 +217,11 @@ function walk(commands, visit, on, depth, detached = false) {
   for (const command of commands) {
     const { stdin, out, scope } = command;
     const background = detached || command.background;
-    const { name: called, words, args: given, env } = unwrap(command);
+    const { name: called, words, args: given, env, dir } = unwrap(command);
     let name = called;
     let args = given;
     const nested = (text, host = on) => {
-      const inner = host === on ? Object.create(scope) : {};
+      const inner = host === on ? { dir } : {};
       if (depth < 8) walk(simpleCommands(text, inner), visit, host, depth + 1, background);
     };
     const hosts = [];
@@ -243,7 +251,7 @@ function walk(commands, visit, on, depth, detached = false) {
       if (host) hosts.push(host);
       remote = rest.join(" ") + "\n" + stdin;
     }
-    visit({ name: called, words, args: given, raw: command.words, env, out, background, dir: scope.dir, host: on, hosts, remote });
+    visit({ name: called, words, args: given, raw: command.words, env, out, background, dir, redirectDir: scope.dir, host: on, hosts, remote });
     if (/^(?:cd|pushd|popd)$/.test(name)) {
       const target = args.find((arg) => !/^-[LPe@]+$|^--$/.test(arg)) ?? (name === "cd" ? "~" : "$");
       scope.dir = target === "-" ? null : literalPath(target, scope.dir);

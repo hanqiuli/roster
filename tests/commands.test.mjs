@@ -277,3 +277,10 @@ test("git removal and moves check both paths without blocking index-only work", 
   for (const command of ["git rm --cached old", "git rm -n old", "git mv --dry-run old next"])
     assert.deepEqual(commandChecks(command, "/w"), {});
 });
+
+test("wrapper directory options affect the command but leave shell redirects alone", () => {
+  for (const prefix of ["env -C sub", "sudo -D sub", "env --chdir=sub", "sudo --chdir sub"]) {
+    const { check } = commandChecks(prefix + " rm held > log", "/w");
+    assert.deepEqual(check, ["file:" + resolve("/w/log"), "file:" + resolve("/w/sub/held")], prefix);
+  }
+});
