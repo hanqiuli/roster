@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { GATE } from "../skills/roster/scripts/src/run.mjs";
@@ -195,4 +195,11 @@ test("run needs a key and a command after --", async (t) => {
   const { box } = await setup(t);
   for (const args of [["--key", "port:1"], ["--key", "port:1", "ls"], ["--", "ls"], ["--key", "port:1", "--mode", "z", "--", "ls"]])
     await assert.rejects(box.cli("run", ...args), (error) => error.code === 2, args.join(" "));
+});
+
+test("run starts the command in the requested working directory", async (t) => {
+  const { box, cwd } = await setup(t);
+  const command = [process.execPath, "-e", "console.log(process.cwd())"];
+  const out = await box.cli("run", "--key", "task:work", "--cwd", cwd, "--", ...command);
+  assert.equal(out.trim(), realpathSync(cwd));
 });

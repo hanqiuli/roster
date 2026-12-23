@@ -45,11 +45,11 @@ function title(words) {
     .join(" ");
 }
 
-function start(words) {
-  if (process.platform === "win32") return { child: spawn(words[0], words.slice(1), { stdio: "inherit" }), open() {} };
+function start(words, cwd) {
+  if (process.platform === "win32") return { child: spawn(words[0], words.slice(1), { cwd, stdio: "inherit" }), open() {} };
   // Node resets ignored signals, so nohup before this command would not reach the job.
   const gate = basename(process.env._ ?? "") === "nohup" ? "trap '' HUP; " + GATE : GATE;
-  const child = spawn("/bin/sh", ["-c", gate, "sh", ...words], { stdio: ["inherit", "inherit", "inherit", "pipe"] });
+  const child = spawn("/bin/sh", ["-c", gate, "sh", ...words], { cwd, stdio: ["inherit", "inherit", "inherit", "pipe"] });
   child.stdio[3]?.on("error", () => {});
   return { child, open: () => child.stdio[3].end("\n") };
 }
@@ -86,7 +86,7 @@ export async function runJob(client, { words, owner, keys, mode, note, wait, cwd
     return NOT_STARTED;
   }
 
-  const { child, open } = start(words);
+  const { child, open } = start(words, cwd);
   const ended = once(child, "exit").then(
     ([code, signal]) => ({ code, signal }),
     (error) => ({ code: error.code === "ENOENT" ? 127 : 126, error }),
