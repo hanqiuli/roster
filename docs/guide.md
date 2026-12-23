@@ -26,6 +26,7 @@ claims. `hello` without a name generates one. Sending the same harness
 name and stable conversation ID (`--hsid`) to `hello` resumes the session.
 Use a different ID per conversation. Names accept letters, digits, dots,
 hyphens, and underscores, up to 128 characters.
+Names such as `constructor` and `prototype` are [reserved](../skills/roster/scripts/src/validate.mjs).
 
 `hello` normally tracks its parent process. Pass `--pid` for a long-lived
 process, or `--manual` if a wrapper exits after launch. On Unix, the
@@ -130,13 +131,14 @@ roster release --session writer --key task:parser
 
 ### Waiting in line
 
-Add `--wait` to stand in line instead of asking again. Every refusal ends
-with the exact command.
+Add `--wait` to stand in line. On a conflict with a holder, Roster prints
+the command to wait. Waiting claims the key. Retry the original command
+yourself once you have it.
 
 ```sh
 roster claim --session tests --key port:3000 --key db:local --wait
 roster claim --session tests --key port:3000 --wait 20
-roster release --session tests --key port:3000
+roster release --session tests --key port:3000 --key db:local
 ```
 
 - The command returns when all keys are yours. Without a number it waits
@@ -144,27 +146,31 @@ roster release --session tests --key port:3000
 - Your place is kept after that, also through a daemon restart. When the keys
   are free, roster claims them for you and sends you mail. `--wait 0` takes a place
   and returns at once.
-- Requests that overlap are served first come, first served. A later claim
-  or edit waits behind an earlier one, even if the key is free at that moment.
+- Earlier overlapping requests usually go first. A session can go ahead
+  of a waiter that depends on it. Otherwise each could keep the other
+  waiting. See the [queue logic](../skills/roster/scripts/src/queue.mjs).
 - `release` gives up a place. A session that ends loses its places.
 - A wait that could never end is refused with the names in the circle, for
   example when you hold what the owner is waiting for. Such a check sees only
   claims and places in this profile.
-- A claim granted by mail counts as yours until you release it or leave.
+- A claim granted by mail is yours. Time limits still apply.
   Release it if you no longer need it.
 - An expired claim is noticed at the next sweep, up to 15 seconds later.
 
 ### A claim that follows a job
 
-`roster run` holds claims for exactly as long as a command runs.
+`roster run` ties a claim to a local command. Use it when the job might
+outlive the session that starts it.
 
 ```sh
 roster run --key gpu:localhost:0 --note "train v2" -- python train.py --lr 3e-4
 nohup roster run --key port:3000 --wait -- npm run dev > dev.log 2>&1 &
 ```
 
-- Output, input, signals and the exit code are those of the command. The
-  claim ends with it and records how, such as `exit 0 after 3h 12m`.
+- The command inherits the terminal streams. On normal exit, Roster
+  returns its exit code and records how it ended, such as `exit 0 after 3h 12m`.
+  Hangup handling depends on the launcher. Test it in your shell before
+  relying on `nohup`.
 - The job is a session of its own, named after the command. The board and every refusal show the
   job and the session that started it.
 - The claim does not depend on the agent or on `roster run` itself. If either is
@@ -231,11 +237,13 @@ in `rules.json` in the profile directory.
   at the end for any number of words. `npm run e2e -- --headed` needs its own
   rule or a final `*`. Commands sent over `ssh` to another machine match
   only a rule about `ssh` itself.
-- `needs` is any resource key without spaces, except a file. Edits to files
-  are already checked.
+- `needs` takes a non-file key of up to 200 characters. Use ASCII letters,
+  digits or `_ @ % + = : , . / -` without spaces. See the
+  [rule parser](../skills/roster/scripts/src/rules.mjs).
 - The hold ends when the host reports the end of the command. If that report
   never comes, it ends at the session's next prompt, stop or exit. A claim
-  made with `roster claim` is left alone. Hooks from version 1.2.0 or older
+  made with `roster claim` is left alone. An existing timed claim can
+  expire during the call. Hooks from version 1.2.0 or older
   do not report every end. Run `roster config` again and merge the result.
 - Codex does not report the end of a command that it leaves running in a
   terminal session. That hold ends at the next prompt or exit, even if the
@@ -252,7 +260,8 @@ roster rules check -- npm run e2e
 ```
 
 The first command lists the rules in force in the current directory and their files.
-The second says what would happen to a command and why. It claims nothing.
+The second previews checks against the current board. It claims nothing
+and does not simulate every dependency in the queue.
 
 ## Dispatch and mail
 

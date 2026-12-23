@@ -198,8 +198,9 @@ jobs and cloud storage URLs.
 
 ## What is checked in a shell command
 
-A command is refused when a peer holds something it would plainly change.
-Nothing is claimed, so logs and build output never fill the board.
+The hook checks literal targets against existing claims before the tool
+runs. These checks alone take no claim. Use a [rule](guide.md#rules-for-commands)
+to claim a resource when the command starts.
 
 | Command | Checked |
 | --- | --- |
@@ -207,23 +208,30 @@ Nothing is claimed, so logs and build output never fill the board.
 | `sed -i`, `perl -pi` | Each named file |
 | `cp a f`, `mv a f`, `rm f` | The file, and for `mv` the source too |
 | `rm -rf dir` | The folder and every claim inside it |
-| `git checkout -- f`, `git restore f` | The file or folder |
+| `git checkout -- f`, `git restore f`, `git rm f`, `git mv a f` | Named paths, including the source of a move |
 | `git stash`, `git reset --hard`, `git clean` | A warning if a peer holds a file in that checkout |
 | `--port N`, `PORT=N cmd`, `docker run -p N:M`, `python -m http.server N`, and `-p N` for known dev servers | `port:N` |
 | `aws s3 cp/mv/sync/rm`, `aws s3api put/copy/delete-object`, `gsutil`, `gcloud storage`, `s5cmd`, `rclone` | The object or prefix written or deleted |
 | `CUDA_VISIBLE_DEVICES=N cmd`, `docker run --gpus device=N`, also inside `ssh HOST '...'` | `gpu:HOST:N` |
 
-Quotes, heredocs, `cd`, subshells, `bash -c` and wrappers such as `sudo` or
-`timeout` are understood. A command sent over `ssh` runs on another machine,
-so its files and ports are left alone.
+The parser handles common forms of quoting, `cd`, subshells, `bash -c` and
+wrappers such as `sudo` and `timeout`. It treats heredoc bodies as data and
+can miss writes in substitutions inside them. For a command sent over
+`ssh` it skips file and port checks on the other machine.
 
 Ports, buckets and GPUs are refused only for an exclusive claim. Connecting
-to a port and reading a bucket stay free, and so does plain `ssh HOST`,
-which only warns. For a local GPU use `gpu:localhost:N` or this machine's
+with a known client such as `curl` and reading a bucket normally stay free.
+An unfamiliar client's `--port` flag can look like a listener. A plain
+`ssh HOST` without a rule only warns. For a local GPU use `gpu:localhost:N` or this machine's
 name. Both mean the same. An `rclone` remote is matched when its name starts
 with `s3`, `gs`, `gcs` or `r2`.
 
-These are not seen: a port set in a config file or by `docker compose`,
-`export PORT=N` on its own line, `--gpus all`, Slurm requests, variables,
-globs, `xargs`, `find -exec`, aliases, scripts, `make`, formatters, `patch`,
-and code passed to Python or Node. Use explicit claims around those.
+The parser can miss ports in config files, `docker compose` or a separate
+`export PORT=N`. Put publish and GPU flags before the container image.
+Options before `run` such as `docker --context default run` can hide targets.
+Do not rely on checks for `--gpus all`, Slurm requests, variables, globs,
+names piped into `xargs`, `find -exec`, aliases, scripts, `make`, formatters,
+`patch` or code passed to Python or Node. Spell paths consistently across
+symlinks and mounts. The [extractor](../skills/roster/scripts/src/resources.mjs)
+keeps the first 256 distinct targets in each shell check list and drops
+the rest. Use explicit claims for larger or indirect operations.

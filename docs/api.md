@@ -51,7 +51,10 @@ The default deadline expands for a long poll.
 Responses are parsed JSON except for `get("/board", { format: "md" })`.
 [TypeScript definitions](../skills/roster/scripts/src/client.d.mts) list input fields and response
 shapes for each route. The CLI prints structured errors and exits with code
-1 for a denied operation, or 2 for invalid CLI usage.
+1 for a denied claim or 2 for invalid CLI usage. A `claim --wait` that
+times out exits with code 75 and keeps its place. A `run` that cannot
+get its keys can also exit with 75. A command that starts can return
+that same code itself.
 
 Use a stable `harness` and `hsid` pair to resume a real conversation.
 Send `session` and the same `hsid` on later operations to reject stale
