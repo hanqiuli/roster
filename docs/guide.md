@@ -235,7 +235,11 @@ in `rules.json` in the profile directory.
   are already checked.
 - The hold ends when the host reports the end of the command. If that report
   never comes, it ends at the session's next prompt, stop or exit. A claim
-  made with `roster claim` is left alone.
+  made with `roster claim` is left alone. Hooks from version 1.2.0 or older
+  do not report every end. Run `roster config` again and merge the result.
+- Codex does not report the end of a command that it leaves running in a
+  terminal session. That hold ends at the next prompt or exit, even if the
+  command still runs.
 - A command sent to the background keeps its claim. The agent is told the
   command that releases it.
 - A project's file is treated as untrusted. It can only make commands
