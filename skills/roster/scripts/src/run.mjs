@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { clean } from "./board.mjs";
 
 // The command waits for one line before it starts, so it can never run without its
 // claims. If this process dies first, the pipe closes and the command does not start.
@@ -56,7 +57,7 @@ function start(words) {
 
 // Runs a command that holds claims as a session of its own, which ends with the command.
 export async function runJob(client, { words, owner, keys, mode, note, wait, cwd }) {
-  const say = (text) => console.error("roster: " + text);
+  const say = (text) => console.error("roster: " + clean(text));
   const name = title(words) || "command";
   const { session } = await client.post("/hello", {
     harness: "job",

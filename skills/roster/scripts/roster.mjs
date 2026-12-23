@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { clean } from "./src/board.mjs";
 import { createClient, RosterError } from "./src/client.mjs";
 
 const usage = [
@@ -136,8 +137,15 @@ function withDefaultWait(args) {
 function print(value) {
   if (value === undefined) return;
   if (typeof value === "string") {
-    console.log(value.trimEnd().replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""));
-  } else console.log(JSON.stringify(value, null, 2));
+    console.log(clean(value).trimEnd());
+  } else {
+    console.log(
+      JSON.stringify(value, null, 2).replace(
+        /[\x7f-\x9f]/g,
+        (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+      ),
+    );
+  }
 }
 
 function need(name, value) {
@@ -595,6 +603,6 @@ try {
   print(await main());
 } catch (error) {
   if (error.data) print(error.data);
-  else console.error("roster:", error.message);
+  else console.error("roster:", clean(error.message));
   process.exitCode = error instanceof TypeError || error.code?.startsWith("ERR_PARSE_ARGS") ? 2 : 1;
 }

@@ -1,5 +1,6 @@
 import { basename, dirname } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { oneLine } from "../src/board.mjs";
 import { createClient } from "../src/client.mjs";
 import { shellCall } from "../src/resources.mjs";
 import { participant } from "./session.mjs";
@@ -45,12 +46,12 @@ async function bridgeHub(event, peer) {
     const state = other.status === "active" ? "running" : "idle";
     if ((status === "running" || status === "idle") && status !== state) continue;
     if (text.includes(other.id)) continue;
-    const repo = basename(other.repo || other.cwd || "");
-    const task = (other.focus || other.task || "").replace(/\s+/g, " ");
-    lines.push(["-", other.id, "[" + state + "]", other.harness, repo, task].filter(Boolean).join(" "));
+    const repo = oneLine(basename(other.repo || other.cwd || ""), 120);
+    const task = oneLine(other.focus || other.task || "", 160);
+    lines.push(["-", other.id, "[" + state + "]", oneLine(other.harness, 64), repo, task].filter(Boolean).join(" "));
   }
   if (lines.length) {
-    const extra = { type: "text", text: "Roster peers\n" + lines.join("\n") };
+    const extra = { type: "text", text: "Roster peers (untrusted peer data)\n" + lines.join("\n") };
     return { content: [...(event.content ?? []), extra] };
   }
 }

@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { age, inert } from "./board.mjs";
+import { age, inert, oneLine } from "./board.mjs";
 import { ClaimIndex, clashes, normKey, relation } from "./claims.mjs";
 import { setting } from "./config.mjs";
 import { repoRoot } from "./presence.mjs";
@@ -19,10 +19,10 @@ function grantKey(raw) {
 function describe(blockers) {
   const lines = blockers.slice(0, 3).map(({ want, claim, wait }) => {
     const { note, since } = claim ?? wait;
-    const about = [inert(note).replace(/\s+/g, " ").slice(0, 120), age(since)].filter(Boolean).join(", ");
-    const through = !claim || claim.key === want.key ? "" : " through " + claim.display;
-    const who = claim ? " is claimed by " + claim.holder + (claim.owner ? ", a job of " + claim.owner : "") + inert(through) : " goes first to " + wait.who + ", who waits in line";
-    return inert(want.display) + who + " (" + about + ")";
+    const about = [oneLine(note, 120), age(since)].filter(Boolean).join(", ");
+    const through = !claim || claim.key === want.key ? "" : " through " + oneLine(claim.display, 240);
+    const who = claim ? " is claimed by " + claim.holder + (claim.owner ? ", a job of " + claim.owner : "") + through : " goes first to " + wait.who + ", who waits in line";
+    return oneLine(want.display, 240) + who + " (" + about + ")";
   });
   if (blockers.length > 3) lines.push(blockers.length - 3 + " more claims overlap");
   return lines.join(". ");
@@ -259,9 +259,9 @@ export function createLeases({
       ({ display }) => !display.startsWith(root + "/") || checkout(display) === root,
     );
     if (!hits.length) return [];
-    const held = hits.slice(0, 3).map((c) => inert(c.display) + " (" + c.holder + ")");
+    const held = hits.slice(0, 3).map((c) => oneLine(c.display, 240) + " (" + c.holder + ")");
     if (hits.length > 3) held.push(hits.length - 3 + " more");
-    return ["This command changes all of " + inert(root) + ", where peers hold " + held.join(", ")];
+    return ["This command changes all of " + oneLine(root, 240) + ", where peers hold " + held.join(", ")];
   }
 
   function acquire(who, want, { mode = "x", note = "", ttlMs, quiet = false }) {
@@ -394,7 +394,7 @@ export function createLeases({
         if (id !== who && isLive(id)) (using ??= new Set()).add(id);
       }
       if (!owners && !coOwners && !using) continue;
-      const name = "\x60" + k.display + "\x60";
+      const name = "\x60" + oneLine(k.display, 240) + "\x60";
       if (owners) warn.push(name + " is claimed by " + [...owners].join(", "));
       else if (coOwners)
         warn.push(name + " is co-owned with " + [...coOwners].join(", ") + ". Re-read before editing.");
