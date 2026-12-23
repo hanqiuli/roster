@@ -105,6 +105,7 @@ export function simpleCommands(text, outer = {}) {
       } else {
         i++;
         const pipe = c === "|" && text[i] !== "|";
+        if (c === "|" || (c === "&" && text[i] === "&")) command.compound = true;
         if (pipe) command.piped = true;
         if (/[;&|()\n]/.test(c)) finish();
         else flush();

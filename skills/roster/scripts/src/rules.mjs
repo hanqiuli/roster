@@ -16,7 +16,7 @@ function parseRule({ run, needs } = {}, i) {
   };
   if (typeof run !== "string" || run.length > 500) fail('needs a "run" command');
   const [command, ...more] = simpleCommands(run);
-  if (!command || more.length || command.out.length) fail('must have one simple command in "run"');
+  if (!command || more.length || command.out.length || command.compound) fail('must have one simple command in "run"');
   if (command.words.some((word, at) => word.includes("*") && (word !== "*" || !at)))
     fail("can use * only for whole words after the command name");
   const key = typeof needs === "string" && KEY.test(needs) ? normKey(needs) : null;

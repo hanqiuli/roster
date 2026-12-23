@@ -237,3 +237,15 @@ test("generated codex post hooks match shell names checked before execution", as
     }
   }
 });
+
+test("an unfinished rule cannot turn a harmless command into a refusal", async (t) => {
+  const { cwd, hold, bash } = await project(t);
+  await hold("port:2");
+  for (const op of ["&&", "||", "|"]) {
+    writeFileSync(join(cwd, ".roster.json"), rules(["echo x " + op, "port:2"]));
+    const result = await bash("echo x");
+    assert.equal(result.permissionDecision, undefined);
+  }
+  writeFileSync(join(cwd, ".roster.json"), rules(["echo '&&'", "port:2"]));
+  assert.equal((await bash("echo '&&'")).permissionDecision, "deny");
+});
