@@ -261,7 +261,7 @@ function sweep() {
     if (s.pid) {
       const seen = alive[s.pid];
       if (seen !== undefined && typeof s.pstart !== "number") s.pstart = seen; // record from before epoch start times
-      dead = seen === undefined || (s.pstart != null && !samePstart(seen, s.pstart)); // gone, or pid reused
+      dead = seen === undefined || !samePstart(seen, s.pstart); // gone, or pid reused
     } else {
       dead = now - s.lastBeat > ORPHAN_TTL_MS; // no pid to probe: fall back to a long TTL
     }

@@ -48,3 +48,19 @@ test("a killed daemon that nobody has reaped does not lock the profile", unix, a
   await s.start();
   assert.notEqual(s.pointer().pid, pid);
 });
+
+test("a daemon that may not run ps still notices an exited agent", unix, async (t) => {
+  const s = sandbox(undefined, { PATH: "/nonexistent" });
+  t.after(() => s.close());
+  await s.start();
+  const agents = [spawn("/bin/sleep", ["30"]), spawn("/bin/sleep", ["30"])];
+  t.after(() => agents.forEach((agent) => agent.kill("SIGKILL")));
+  for (const [i, { pid }] of agents.entries()) {
+    await s.request("/hello", { session: "agent-" + i, pid });
+    await s.request("/claim", { session: "agent-" + i, key: "task:" + i });
+  }
+  agents[0].kill("SIGKILL");
+  await once(agents[0], "exit");
+  await s.request("/sweep", {});
+  assert.deepEqual((await s.request("/board")).claims.map((c) => c.holder), ["agent-1"]);
+});
