@@ -54,6 +54,8 @@ function open(hash, board) {
   const page = {
     keys: [],
     rows: () => found["#rows"].children,
+    count: () => String(found["#count"].textContent),
+    open: (i) => nav[i].onclick(),
     location: { hash, pathname: "/panel" },
     fire: (name) => events[name]?.(),
   };
@@ -119,4 +121,14 @@ test("a board change replaces only the rows that changed", async () => {
   data.sessions.splice(1);
   await page.refresh();
   assert.deepEqual(page.rows(), [one]);
+});
+
+test("the panel says how many dispatches it leaves out", async () => {
+  const job = (n) => ({ id: "d" + n, status: "done", from: "one", to: "two", title: "job " + n, ts: 0 });
+  const page = open("#key", { ...board(), dispatches: [job(1), job(2)], dispatchTotal: 90 });
+  await settle();
+  page.open(2);
+  assert.equal(page.count(), "2 of 90");
+  page.open(0);
+  assert.equal(page.count(), "2");
 });

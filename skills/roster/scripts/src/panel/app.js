@@ -158,7 +158,8 @@ function render() {
             .includes(filter),
         ),
   );
-  $("#count").textContent = items.length;
+  const total = view === "dispatches" ? data.dispatchTotal : 0;
+  $("#count").textContent = total > all.length ? items.length + " of " + total : items.length;
   const counts = new Map();
   if (view === "sessions") for (const c of data.claims) counts.set(c.holder, (counts.get(c.holder) || 0) + 1);
   const rows = items.slice(0, limit).map((item) => row(item, counts));

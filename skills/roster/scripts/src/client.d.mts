@@ -110,6 +110,7 @@ export interface Board {
   waits: Place[];
   shares: { key: string; members: string[]; user: string; by: string; since: number }[];
   dispatches: Dispatch[];
+  dispatchTotal: number;
   forums: ForumSummary[];
   decisions: RosterEvent[];
   handoffs: RosterEvent[];

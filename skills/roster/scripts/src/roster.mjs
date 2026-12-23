@@ -496,6 +496,7 @@ export function panelBoard() {
       title,
       ts,
     })),
+    dispatchTotal: rows.dispatchTotal,
     forums: rows.forums,
     recent: rows.recent
       .filter((e) => e.to === "*")
@@ -531,6 +532,7 @@ function board(format) {
       .map((t) => ({ key: t.raw || t.key, by: Object.keys(t.by) }))
       .filter((t) => t.by.length > 1),
     dispatches: allDispatches.slice(0, 40),
+    dispatchTotal: allDispatches.length,
     forums,
     decisions: state.events.filter((e) => e.to === "*" && e.kind === "decision").slice(-15),
     handoffs: state.events
