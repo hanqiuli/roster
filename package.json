@@ -36,6 +36,7 @@
     "bench/*.mjs",
     "bench/results/*.json",
     "CONTRIBUTING.md",
+    "CHANGELOG.md",
     "SECURITY.md"
   ],
   "scripts": {

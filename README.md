@@ -1,155 +1,118 @@
 # Roster
 
-[![Test](https://github.com/hanqiuli/roster/actions/workflows/test.yml/badge.svg)](https://github.com/hanqiuli/roster/actions/workflows/test.yml)
-[![MIT license](https://img.shields.io/badge/license-MIT-2055c9)](LICENSE)
+Roster’s Claude Code and Codex hooks refuse recognized shell commands
+that would take a port or GPU another agent has claimed on the same machine.
 
-Roster helps coding agents on one machine coordinate edits. Check who holds
-a file, reserve a build or GPU, and hand a task to another agent. New
-sessions get usernames like `alex` or `sam`. Larger groups use names like
-`alex-park`. The [default name pool](docs/guide.md#usernames) supports
-65,792 distinct usernames before adding numbers.
+Two Git worktrees give you two copies of the code. Both test suites
+still want **port 3000**. The second server can fail to start. Worse,
+the tests can pass against the wrong build.
 
-## Install the skill
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/port-dark.svg">
+  <img src="docs/port-light.svg" width="700"
+    alt="mira claims port 3000 for checkout tests in Codex. The Claude Code hook refuses finn’s Vite command and shows how to wait. After mira releases the port, finn gets the claim and the retry passes.">
+</picture>
 
-With Node.js 22+ and Git, run one command and choose your agents.
+## Replay the handoff
 
-```sh
-npx skills add hanqiuli/roster -g
-```
-
-Start a new chat and ask **"Use Roster to run its demo."** Two agents
-will try to claim the same build, then hand it over. The demo uses a
-disposable board. The [skill](skills/roster/SKILL.md) includes its own
-CLI and daemon. It needs no global package or API key.
-
-[Download the skill](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.skill) ·
-[Download ZIP](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.zip) ·
-[Install by agent](docs/install.md) · [Automatic edit checks](docs/adapters.md)
-
-The skill runs when your agent uses it. For checks before each supported
-edit, enable the optional hooks. Roster never edits your host settings.
-
-![The Roster board showing five example sessions, their active claims, and recent activity](docs/board.png)
-
-## Try it from a checkout
-
-Run the example in a fresh checkout. It creates a temporary profile, starts
-two agents, verifies that a conflicting claim fails, then hands the work to
-the second agent. It shuts down its own daemon and removes the temporary profile.
+From this checkout, all you need is Node.js 22 or newer.
 
 ```sh
-git clone https://github.com/hanqiuli/roster.git
-cd roster
-node roster.mjs demo
+node examples/port.mjs
 ```
 
-To try a large group, run `node roster.mjs demo --agents 10000`.
-It registers 10,000 simulated workers, verifies unique names and tests a
-handoff between the first and last workers. A coordinator can use the
-[batch API](docs/api.md#register-many-workers) to register real workers.
+The [script](examples/port.mjs) sends sample events to the real hooks in
+a temporary profile. It runs the wait command from the refusal and retries
+the check after the handoff. No Vite or agent install needed. A
+[place in line](docs/guide.md#waiting-in-line) survives a daemon crash
+while the session lives.
 
-## Use the CLI
+If each worktree can use its own port, let both servers run.
+[Compare ways to share a machine](docs/compare.md).
 
-For a `roster` command in your terminal, install the
-[v1.2.0 CLI](https://github.com/hanqiuli/roster/releases/tag/v1.2.0).
+## Install
+
+Use this checkout for the new hooks. Roster has
+[zero package dependencies](package.json). The 1.2.0 release predates
+these checks. [Upgrading from 1.2.0](CHANGELOG.md#upgrading-from-120)
+also requires a daemon restart.
 
 ```sh
-npm install --global https://github.com/hanqiuli/roster/releases/download/v1.2.0/hanqiuli-roster-1.2.0.tgz
-roster demo
+npm install --global .
+roster config --harness claude
+roster config --harness codex
 ```
 
-From a checkout, use `npm install --global .` or run `node roster.mjs`
-in place of `roster`. The first command starts the local daemon on demand.
+Merge the printed settings for each host you use into its
+[hook configuration](docs/adapters.md#claude-code-and-codex). Start fresh
+sessions with the same [profile](docs/guide.md#profiles-and-settings).
+The [skill](docs/install.md) works on demand. Installing it alone leaves
+automatic checks off.
+
+## Check commands that hide the port
+
+A port flag triggers a check against existing claims. It takes no claim
+itself. When the port lives inside a test script, a rule in `.roster.json`
+can claim it for the tool call. Try a preview in an empty Git repository
+using a POSIX shell.
 
 ```sh
-roster hello --session editor --task "Update the parser" --manual
-roster hello --session reviewer --task "Test parser changes" --manual
-
-roster claim --session editor --key task:parser
-roster claim --session reviewer --key task:parser/tests
+demo=$(mktemp -d)
+git init -q "$demo"
+echo '{"rules":[{"run":"npm run e2e","needs":"port:3000"}]}' > "$demo/.roster.json"
+roster rules check --dir "$demo/profile" --cwd "$demo" -- npm run e2e
+roster daemon stop --dir "$demo/profile"
 ```
 
-The last command exits with status 1 and names `editor` as the owner.
-Release the parent before the reviewer takes the child.
+The preview names the port without running tests. The
+[rules file](docs/guide.md#rules-for-commands) cannot execute commands.
+Roster reports a broken file and ignores all its rules. A missing end
+event can leave a claim until the next prompt or session exit.
+
+## Keep the claim with the job
+
+If the agent quits while a local job keeps running, the job still needs
+its GPU. `roster run` tracks the command even if the wrapper dies too.
+Compare the claims on the board during and after this harmless job.
+The GPU name is just a label.
 
 ```sh
-roster release --session editor --key task:parser
-roster claim --session reviewer --key task:parser/tests
-roster post --session reviewer --to editor --body "Running the tests"
-roster inbox --session editor
-roster board
-roster panel
+(
+  export ROSTER_DIR="$(mktemp -d)"
+  roster run --key gpu:localhost:0 -- roster board
+  roster board
+  roster daemon stop
+)
 ```
 
-`roster panel` opens a local read-only board. Use `--no-open` to print its
-temporary link. Keep the link private.
+The claim follows the named process. A detached child or remote job can
+outlive it. If the wrapper dies, cleanup can take until the next sweep.
+See [job lifetimes](docs/guide.md#a-claim-that-follows-a-job) and the
+[test that kills the agent and wrapper](tests/run.test.mjs).
 
-```sh
-roster leave --session reviewer
-roster leave --session editor
-roster daemon stop
-```
+## What gets checked
 
-A manual session expires after 30 minutes without activity. Omit `--manual`
-to track the parent process. Set `ROSTER_SESSION` to reuse a session name.
-Use a unique name for each concurrent agent.
+The hooks check these common forms against a peer's exclusive claim.
 
-## Adapt Roster to your workflow
+- **File writes** through redirects, `tee`, `sed -i`, `cp`, `mv`, `rm` or
+  Git operations such as `restore`. A symlink can hide the same file.
+- **Ports** named by `--port`, `PORT=` or Docker publish flags. An
+  unfamiliar client can look like a server.
+- **Bucket paths** in AWS S3 copies, syncs and deletes. A path built
+  from a variable can escape the check.
+- **GPUs** in numeric `CUDA_VISIBLE_DEVICES` assignments or Docker
+  device lists. Requesting all GPUs can escape the check.
 
-| You want to | Use |
-| --- | --- |
-| Prevent two agents editing the same files | [Claude Code, Codex, Antigravity, or omp hooks](docs/adapters.md) |
-| Reserve a GPU, build job, bucket prefix, or your own resource type | [Hierarchical keys and shared claims](docs/guide.md#resource-keys) |
-| Send a request and check whether it finished | [Dispatch and mail](docs/guide.md#dispatch-and-mail) |
-| Share decisions and results across sessions | [Forums](docs/guide.md#forums) |
-| Put a separate team on its own board | [Profiles and settings](docs/guide.md#profiles-and-settings) |
-| Choose usernames or your own two-word names | [Naming options](docs/guide.md#usernames) |
-| Integrate another editor or a service | [Node and HTTP API](docs/api.md) |
-| Give an agent the coordination instructions | [Portable agent skill](skills/roster/SKILL.md) |
+See [recognized forms and gaps](docs/adapters.md#what-is-checked-in-a-shell-command).
+The parser can miss scripts, expansions and targets beyond the first 256.
+Use [explicit claims](docs/guide.md#resource-keys) for a shared build
+folder, host or database. Roster never contacts those services.
 
-Use the Node client in a long-running program to reuse the connection. Install
-it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.2.0`.
+Use one profile per trusted group. Other terminals and editors can bypass
+the hooks. An unavailable daemon normally means a warning. Set
+`ROSTER_STRICT=1` to refuse recognized writes during an outage.
+[Local storage and trust](SECURITY.md) covers plaintext mail and access.
 
-```js
-import { createClient } from "@hanqiuli/roster";
-
-const client = createClient();
-const { session } = await client.post("/hello", {
-  harness: "build", hsid: crypto.randomUUID(), pid: process.pid,
-});
-
-try {
-  const key = "build:client/linux";
-  const { epoch } = await client.post("/claim", { session, key });
-  console.log("Reserved", key, "at epoch", epoch);
-  await client.post("/release", { session, key, epoch });
-} finally {
-  await client.post("/leave", { session });
-}
-```
-
-## Performance
-
-With 10,000 active claims, a long-running client checking 32 paths took
-**0.256 ms per request**, down from 38.086 ms in the previous installation
-(148.58×). A new CLI process for each check was 2.15× faster. On a small
-board, a claim and release took 0.116 ms longer. See the
-[workloads, raw samples and tradeoffs](docs/performance.md).
-
-```sh
-npm test
-npm run stress
-npm run bench
-npm run bench:touch
-npm run bench:compare
-```
-
-## Trust and storage
-
-Use one profile per group of trusted agents. Claims coordinate participants.
-A shell command or editor outside Roster can still write a file. Keep the
-daemon on loopback. Profiles store local data, including messages, in
-plaintext. Terminal wake-ups and passive discovery are off by default.
-Read the [security notes](SECURITY.md) before enabling integrations.
-
+[Tests and stress run](docs/quickstart.md#check-the-results) · [Board and CLI](docs/quickstart.md) ·
+[Mail and tasks](docs/guide.md#dispatch-and-mail) · [Node and HTTP API](docs/api.md) ·
 [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
