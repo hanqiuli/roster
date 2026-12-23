@@ -360,12 +360,14 @@ export function createLeases({
       for (const [, c] of index.owned(who)) mine ||= !c.auto && c.mode === "x" && covers(c.parsed, want);
       if (mine) continue;
       acquire(who, want, { note });
-      kept.push(want.display);
+      kept.push(want);
     }
     return kept.map(
-      (key) =>
-        "You hold " + key + " because the command runs in the background. When it has ended, run: " +
-        "roster release --session " + who + " --key " + key,
+      (want) =>
+        "You hold " +
+        oneLine(want.display, 240) +
+        " because the command runs in the background. When it has ended, run: " +
+        command("release", { who, keys: [want], mode: "x" }),
     );
   }
 

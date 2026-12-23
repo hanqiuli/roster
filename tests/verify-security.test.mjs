@@ -261,3 +261,26 @@ test("daemon bounds open dispatches, touches, shares, sessions, claims, forum ch
   const disk = JSON.parse(readFileSync(join(s.dir, "state.json"), "utf8"));
   assert(Object.keys(disk.touches).length <= 5, "touches exceeded cap: " + Object.keys(disk.touches).length);
 });
+
+test("background release commands quote keys safely and roster run terminates exec options", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  await s.start();
+  await s.request("/hello", { session: "alice", mode: "quiet" });
+
+  const nasty = "task:a 'q' $(echo pwn) \"$HOME\" b";
+  const guard = await s.request("/guard", { session: "alice", background: [nasty] });
+  const cmd = guard.warn[0].split("run: ")[1];
+  const parsed = spawnSync("/bin/sh", ["-c", `set -- ${cmd}; printf '%s\\n' "$@"`], { encoding: "utf8" });
+  assert.deepEqual(parsed.stdout.trim().split("\n"), ["roster", "release", "--session", "alice", "--key", nasty]);
+
+  if (process.platform !== "win32") {
+    const dash = spawnSync(
+      process.execPath,
+      [join(root, "roster.mjs"), "run", "--session", "alice", "--key", "task:dash", "--", "-l", "echo", "ran"],
+      { env: s.env, encoding: "utf8" },
+    );
+    assert.notEqual(dash.status, 0);
+    assert.equal(dash.stdout, "");
+  }
+});
