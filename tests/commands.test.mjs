@@ -268,3 +268,12 @@ test("bucket api options also accept an equals sign", () => {
   const command = "aws s3api put-object --bucket=bucket --key='test/a b' --body input";
   assert.deepEqual(commandChecks(command, "/w").check, ["s3://bucket/test/a b"]);
 });
+
+test("git removal and moves check both paths without blocking index-only work", () => {
+  const old = "file:" + resolve("/w/old");
+  const next = "file:" + resolve("/w/next");
+  assert.deepEqual(commandChecks("git rm -- old", "/w").check, [old]);
+  assert.deepEqual(commandChecks("git mv old next", "/w").check, [old, next]);
+  for (const command of ["git rm --cached old", "git rm -n old", "git mv --dry-run old next"])
+    assert.deepEqual(commandChecks(command, "/w"), {});
+});

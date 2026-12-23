@@ -38,6 +38,13 @@ function gitTargets(args, dir) {
   const cut = rest.indexOf("--");
   const named = cut < 0 ? operands(rest, /^-[bBs]$/) : rest.slice(cut + 1);
   const paths = named.map((name) => (name.startsWith(":") ? null : literalPath(name, dir)));
+  if (verb === "rm" || verb === "mv") {
+    const options = cut < 0 ? rest : rest.slice(0, cut);
+    if (options.some((arg) => /^(?:--dry-run|--cached|-[a-zA-Z]*n[a-zA-Z]*)$/.test(arg))) return {};
+    if (verb === "rm") return { files: paths };
+    const { from, to } = copied(named, dir);
+    return { files: [...from, ...to] };
+  }
   if (verb === "checkout") return { files: cut < 0 ? paths.filter((path) => path && existsSync(path)) : paths };
   if (verb === "restore") return { files: has(/^(?:--staged|-S)$/) && !has(/^(?:--worktree|-W)$/) ? [] : paths };
   const whole =
