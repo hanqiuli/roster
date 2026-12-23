@@ -147,9 +147,9 @@ roster release --session tests --key port:3000 --key db:local
 
 - The command returns when all keys are yours. Without a number it waits
   100 seconds. Then it exits with code 75 and prints your number in line.
-- Your place is kept after that, also through a daemon restart. When the keys
-  are free, roster claims them for you and sends you mail. `--wait 0` takes a place
-  and returns at once.
+- Your place survives a daemon restart. When the keys are free and the
+  profile has room for all of them, Roster claims them for you and sends
+  you mail. `--wait 0` takes a place and returns at once.
 - Earlier overlapping requests usually go first. A session can go ahead
   of a waiter that depends on it. Otherwise each could keep the other
   waiting. See the [queue logic](../skills/roster/scripts/src/queue.mjs).
@@ -364,7 +364,13 @@ table are milliseconds. Numeric settings accept positive integers.
 | `ROSTER_SAVE_MS` | 250 | Delay for batched state snapshots |
 | `ROSTER_MAX_EVENTS` | 500 | Recent event window |
 | `ROSTER_MAX_INBOX` | 200 | Target inbox length. A peer with twice this many unread letters is full, and `post` fails |
-| `ROSTER_MAX_DISPATCHES` | 300 | History target. Unfinished work is kept |
+| `ROSTER_MAX_DISPATCHES` | 300 | History target. New tasks stop at twice this many open tasks |
+| `ROSTER_MAX_SESSIONS` | 20000 | Session records in the profile |
+| `ROSTER_MAX_CLAIMS` | 20000 | Active claims across all sessions |
+| `ROSTER_MAX_TOUCHES` | 4000 | Resources in the activity history |
+| `ROSTER_MAX_SHARES` | 500 | File sharing grants |
+| `ROSTER_MAX_FORUMS` | 256 | Forum channels |
+| `ROSTER_MAX_SSE` | 64 | Open event streams |
 | `ROSTER_MAX_HOP` | 2 | Highest accepted dispatch hop, at most 32 |
 | `ROSTER_POST_BUDGET` | 40 | Posting budget per session per minute |
 | `ROSTER_OMP_SESSIONS` | Unset | Directory for optional passive omp discovery |

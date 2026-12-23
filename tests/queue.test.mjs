@@ -47,6 +47,23 @@ test("several keys are claimed all or none", async (t) => {
   assert.deepEqual(await holders(), { "port:1": "ann", "port:2": "ann" });
 });
 
+test("a queued grant waits until all its keys fit in the profile", async (t) => {
+  const { claim, release, holders, line, mail } = await setup(t, ["ann", "ben"], { ROSTER_MAX_CLAIMS: "2" });
+  const both = ["port:1", "port:2"];
+  await claim("ann", ["port:1", "port:3"]);
+  await claim("ben", both, { wait: 0 }, 202);
+  await release("ann", "port:1");
+  assert.deepEqual(await holders(), { "port:3": "ann" });
+  assert.match((await claim("ben", both, { wait: 0 }, 202)).reason, /claim limit/);
+  assert.deepEqual(await line(), [["ben", "port:1 port:2", 1]]);
+  assert.deepEqual(await mail("ben"), []);
+  await release("ann", "port:3");
+  assert.deepEqual(await holders(), { "port:1": "ben", "port:2": "ben" });
+  assert.equal((await mail("ben")).length, 1);
+  await claim("ann", [...both, "port:3"], { wait: 0 }, 429);
+  assert.deepEqual(await line(), []);
+});
+
 test("a kept place is served in order and announced by mail", async (t) => {
   const { box, claim, release, holders, line, mail, denial, hook } = await setup(t);
   await claim("ann", "port:1");

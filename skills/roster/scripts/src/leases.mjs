@@ -76,13 +76,14 @@ export function createLeases({
     return (state.touches[key] = { key, raw: display, by: {} });
   }
 
-  function newClaimSlots(who, keys, mode = "x") {
-    let added = 0;
+  function fits({ who, keys, mode = "x" }) {
+    if (index.size + keys.length <= MAX_CLAIMS) return true;
+    const added = new Set();
     for (const want of keys) {
       const slot = index.slots(want, who)[mode][0];
-      if (!Object.hasOwn(state.claims, slot)) added++;
+      if (!Object.hasOwn(state.claims, slot)) added.add(slot);
     }
-    return added;
+    return index.size + added.size <= MAX_CLAIMS;
   }
 
   const ownerOf = (id) => state.sessions?.[id]?.owner;
@@ -106,7 +107,7 @@ export function createLeases({
     let changed = false;
     for (const wait of [...waits]) {
       const live = isLive(wait.who);
-      if (live && (holders(wait).length || queue.ahead(wait, waits.indexOf(wait)).length)) continue;
+      if (live && (holders(wait).length || queue.ahead(wait, waits.indexOf(wait)).length || !fits(wait))) continue;
       changed = true;
       queue.leave((w) => w === wait);
       if (!live) continue;
@@ -261,10 +262,12 @@ export function createLeases({
     // The timeout itself can be the first check to notice an expired lease.
     if (!blockers.length) {
       settle();
-      return grants.get(place);
+      if (grants.has(place)) return grants.get(place);
     }
     const number = 1 + ahead.length;
-    const { wait: again, conflicts: held, waiting, advice } = deny(place, blockers);
+    const { wait: again, conflicts: held, waiting, advice } = blockers.length
+      ? deny(place, blockers)
+      : { wait: command("claim", place) + " --wait", conflicts: [], advice: "Waiting for room under the profile claim limit" };
     const text = "You are number " + number + " in line. " + advice + ". Your place is kept, and roster sends you mail when it is your turn. To give it up, run: ";
     const { key, display } = place.keys[0];
     return {
@@ -468,11 +471,15 @@ export function createLeases({
       if (b.mode !== undefined && b.mode !== "x" && b.mode !== "s") return bad("Mode must be x or s");
       const { session: who, mode = "x", note = "", ttlMs = null } = b;
       const ask = { who, keys, mode, note, ttlMs, quiet: b.quiet, since: Date.now() };
+      if (keys.length > MAX_CLAIMS)
+        return { granted: false, code: 429, error: "Request exceeds the profile claim limit" };
       const place = queue.find(ask);
       const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
       if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
-      if (index.size + newClaimSlots(who, keys, mode) > MAX_CLAIMS)
+      if (!fits(ask)) {
+        if (place && b.wait != null) return wait(ask, Number(b.wait), response);
         return { granted: false, code: 429, error: "Too many active claims in profile" };
+      }
       if (place) queue.leave((w) => w === place);
       return grant(ask, b.quiet);
     },
@@ -500,7 +507,7 @@ export function createLeases({
           return refuse({ who: session, keys: [key] }, hits.map((claim) => ({ want: key, claim })));
       }
       const wanted = [...edits, ...during, ...lasting];
-      if (index.size + newClaimSlots(session, wanted, "x") > MAX_CLAIMS)
+      if (!fits({ who: session, keys: wanted }))
         return { granted: false, code: 429, error: "Too many active claims in profile" };
       const { warn } = touch(session, [...edits, ...remote]);
       for (const key of check.map(normKey).filter(Boolean))
