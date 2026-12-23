@@ -379,3 +379,25 @@ test("status lines read local hook state, clamp context usage and answer newline
   assert.match(response[1].result.contents[0].text, /25% context.*green-bird/);
   assert.equal(response[2].error.code, -32602);
 });
+
+test("a broken guard reply is an outage, not a claim conflict", async (t) => {
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  for (const reply of [{}, null, "offline", { granted: "no" }, { granted: true, warn: 1 }, { status: 401 }]) {
+    const post = async () => {
+      if (reply?.status) throw Object.assign(new Error("unavailable"), reply);
+      return reply;
+    };
+    const peer = participant({ post }, "thread", null, null, "worker");
+    const guard = () => peer.guard("Write", { path: "free" }, root);
+    process.env.ROSTER_STRICT = "0";
+    const result = await guard();
+    assert.equal(result.denial, undefined);
+    assert.match(result.warnings[0], /could not check/);
+    process.env.ROSTER_STRICT = "1";
+    assert.match((await guard()).denial, /could not check/);
+  }
+});

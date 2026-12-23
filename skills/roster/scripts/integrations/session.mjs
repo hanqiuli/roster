@@ -93,29 +93,30 @@ export function participant(client, hsid, describe, joined, session, signal) {
     }
     if (!Object.values(wanted).some((list) => list?.length)) return {};
     const changes = files.length + needs.length + (wanted.check?.length ?? 0);
+    const unavailable = (message = "Roster could not check the requested resources.") =>
+      changes && strict ? { denial: message } : { warnings: [message] };
     let result;
     try {
       result = await post("/guard", wanted);
+      if (result?.granted !== true || !Array.isArray(result.warn) || !result.warn.every((w) => typeof w === "string"))
+        return unavailable();
+      return { warnings: result.warn };
     } catch (error) {
       noteTimeout(error);
-      if (error.status >= 400 && error.status < 500 && error.status !== 409 && files.length) {
+      if ([400, 413].includes(error.status) && files.length) {
         return { denial: error.message || "Roster rejected the edit." };
       }
-      if (error.status !== 409) {
-        const message = "Roster could not check the requested resources.";
-        if (changes && strict) return { denial: message };
-        return { warnings: [message] };
-      }
-      result = { ...error.data, granted: false };
+      if (error.status !== 409 || !Array.isArray(error.data?.conflicts)) return unavailable();
+      result = error.data;
     }
-    if (result.granted) return { warnings: result.warn };
     const holders = result.conflicts
-      ?.map((c) => c.holder)
+      .map((c) => c?.holder)
       .filter(Boolean)
       .join(", ");
+    if (!holders && !result.waiting?.length) return unavailable();
     const rule = needs.find((n) => n.key.key === result.key);
     const why = rule ? '. A rule in ' + basename(rule.file) + ' says "' + rule.run + '" needs it' : "";
-    const [reason, ...advice] = result.warn ?? [];
+    const [reason, ...advice] = Array.isArray(result.warn) ? result.warn : [];
     return {
       denial: [(reason || result.error || "File claimed by " + (holders || "another session")) + why, ...advice].join("\n"),
     };
