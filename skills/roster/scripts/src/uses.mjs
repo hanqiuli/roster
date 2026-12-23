@@ -47,7 +47,8 @@ export function machineTargets(command) {
   const { name, words, args, env } = command;
   let found = { ports: [], gpus: [] };
   if (name === "docker" || name === "podman") found = dockerRun(args);
-  else if (name && !BYSTANDER.test(name) && !words.slice(0, 3).some((word) => ROSTER.test(basename(word))))
+  else if (name && !BYSTANDER.test(name) && !/^(?:printenv|true|false|:)$/.test(name) &&
+    !words.slice(0, 3).some((word) => ROSTER.test(basename(word))))
     found = { ports: listenPorts(command), gpus: env.CUDA_VISIBLE_DEVICES?.split(",") ?? [] };
   return {
     ports: found.ports.filter((port) => /^\d{1,5}$/.test(port) && port > 0),

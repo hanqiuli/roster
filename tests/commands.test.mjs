@@ -250,3 +250,8 @@ test("looking up a command does not execute it", () => {
     assert.deepEqual(commandChecks(command, "/w"), {}, command);
   assert.deepEqual(commandChecks("command -p rm held", "/w").check, ["file:" + resolve("/w/held")]);
 });
+
+test("reading the environment and shell constants do not take a port or gpu", () => {
+  for (const command of ["env PORT=3000 printenv PORT", "CUDA_VISIBLE_DEVICES=0 printenv CUDA_VISIBLE_DEVICES", "PORT=3000 true"])
+    assert.deepEqual(commandChecks(command, "/w"), {}, command);
+});
