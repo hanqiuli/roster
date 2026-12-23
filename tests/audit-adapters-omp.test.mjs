@@ -30,7 +30,7 @@ test("an omp subagent checks its edits under the parent and never registers", as
   await box.start();
   await box.request("/hello", { session: "peer" });
   await box.request("/claim", { session: "peer", key: "file:" + join(box.dir, "held.txt") });
-  const id = "2026-12-23T00-42-01-724Z_01a2a059-127c-7795-bb0d-547840066f69";
+  const id = "2000-01-01T00-00-00-000Z_00000000-0000-4000-8000-000000000001";
   await load("parent", join(box.dir, "sessions", id + ".jsonl"));
   const parent = process.env.ROSTER_SESSION;
   const child = await load("child", join(box.dir, "sessions", id, "kid.jsonl"));
