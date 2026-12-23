@@ -38,16 +38,23 @@ function probe(pids) {
     return null;
   }
   const alive = {};
+  const missing = new Set(pids);
   for (const line of String(r.stdout || "").split("\n")) {
     const m = line.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/);
     if (!m && line.trim()) return null;
+    if (!m) continue;
+    const pid = Number(m[1]);
+    missing.delete(pid);
     // A zombie has already exited. Only its parent can clear the entry.
-    if (!m || m[2].startsWith("Z")) continue;
+    if (m[2].startsWith("Z")) continue;
     const start = Date.parse(m[3].trim() + " UTC") / 1000;
     if (!Number.isFinite(start)) return null;
-    alive[Number(m[1])] = start;
+    alive[pid] = start;
   }
-  return alive;
+  // Even successful ps output can be incomplete. Only ESRCH confirms a missing PID.
+  if (!missing.size) return alive;
+  const others = probeSignals(missing, null);
+  return others && Object.assign(alive, others);
 }
 
 function pstartOf(pid) {
