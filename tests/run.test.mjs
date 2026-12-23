@@ -45,7 +45,7 @@ async function setup(t) {
 
 test("a job holds its claims, passes output and exit code, and says how it ended", posix, async (t) => {
   const { box, run, claims, pid, reasons } = await setup(t);
-  const job = run(["--key", "port:3000", "--key", "db:local", "--note", "demo"], "echo out; echo err >&2; sleep 0.5; exit 7");
+  const job = run(["--key", "port:3000", "--key", "db:local", "--note", "demo"], 'read line; echo "$line"; echo err >&2; exit 7');
   const real = await pid();
   const [claim, other] = await claims();
   assert.equal(other.display, "db:local");
@@ -56,14 +56,15 @@ test("a job holds its claims, passes output and exit code, and says how it ended
   const denied = await box.request("/claim", { session: "peer", key: "port:3000" }, 409);
   assert.match(denied.advice, /^port:3000 is claimed by job-sh-\d+, a job of ann \(demo, now\)$/);
   assert.match(await box.cli("board"), /`port:3000` \[x\] to \*\*job-sh-\d+\*\*, a job of \*\*ann\*\*,/);
+  job.child.stdin.end("out\n");
   const { code, text } = await job.done;
   assert.equal(code, 7);
   assert.deepEqual(text.split("\n").sort(), ["", "err", "out"]);
   assert.deepEqual(await claims(), []);
-  assert.deepEqual(await reasons(), [
-    "Claim port:3000 released by job-sh-N, exit 7 after 1s",
-    "Claim db:local released by job-sh-N, exit 7 after 1s",
-  ]);
+  const releases = await reasons();
+  assert.equal(releases.length, 2);
+  assert.match(releases[0], /^Claim port:3000 released by job-sh-N, exit 7 after \d+s$/);
+  assert.match(releases[1], /^Claim db:local released by job-sh-N, exit 7 after \d+s$/);
 });
 
 test("a job that cannot have its claims does not start, or waits its turn", posix, async (t) => {
