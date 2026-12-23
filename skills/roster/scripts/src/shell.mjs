@@ -217,10 +217,13 @@ function unwrap({ words, scope }, remote) {
 // Only literal names can be resolved. Variables, globs and lists depend on the running shell.
 export function literalPath(word, dir) {
   if (!word || /[$*?[\]{}\x00-\x1f\x7f]/.test(word)) return null;
-  // Check the shell namespace before Windows turns /dev/null into a drive path.
-  if (word.startsWith("/") && !word.startsWith("//") && /^\/dev(?:\/|$)/.test(posix.resolve(word))) return null;
   word = localPath(word);
   if (word.startsWith("~") || (!dir && !isAbsolute(word))) return null;
+  // Keep device names for copies such as "cp /dev/null out/", without attaching a drive.
+  if (process.platform === "win32" && !word.startsWith("//")) {
+    const shell = word.startsWith("/") ? word : !isAbsolute(word) && dir?.startsWith("/") ? dir + "/" + word : "";
+    if (shell && /^\/dev(?:\/|$)/.test(posix.resolve(shell))) return posix.resolve(shell);
+  }
   return resolve(dir ?? "/", word);
 }
 

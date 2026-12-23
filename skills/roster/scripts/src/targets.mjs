@@ -71,5 +71,5 @@ export function writeTargets({ name, args, out, dir, redirectDir = dir }) {
     files = [...from, ...to];
   } else if (name === "git") ({ files = [], tree } = gitTargets(args, dir));
   const redirects = out.map((word) => literalPath(word, redirectDir));
-  return { files: [...redirects, ...files].filter((path) => path && !path.startsWith("/dev/")), tree };
+  return { files: [...redirects, ...files].filter((path) => path && !/^\/dev(?:\/|$)/.test(path)), tree };
 }

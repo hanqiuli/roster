@@ -60,6 +60,7 @@ test("text that only looks like a write is left alone", () => {
     "make 2>>'/dev/stderr'",
     "echo x | tee /dev/fd/2",
     "cp input /dev/null",
+    "cd /dev && echo x > null",
     "make 2>&1",
     "make >&-",
     "git restore --staged f.txt",
@@ -88,6 +89,7 @@ test("cp and mv into a folder change only the files they place there", (t) => {
   const check = (command) => commandChecks(command, dir).check?.map((key) => key.slice(6 + dir.length).replaceAll("\\", "/"));
   assert.deepEqual(check("cp a/x.txt y.txt out"), ["out/x.txt", "out/y.txt"]);
   assert.deepEqual(check("cp -t out x.txt"), ["out/x.txt"]);
+  assert.deepEqual(check("cp /dev/null out/"), ["out/null"]);
   assert.deepEqual(check("mv x.txt out/"), ["x.txt", "out/x.txt"]);
   assert.equal(check("cp *.txt out"), undefined);
   // Without -- a word is a file only if it exists, because it can also be a branch.
