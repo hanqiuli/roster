@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { saveHookState } from "../skills/roster/scripts/src/hooks.mjs";
 import { root, sandbox } from "./sandbox.mjs";
 
 function run(box, args, { input = "", env = {} } = {}) {
@@ -19,9 +20,8 @@ function run(box, args, { input = "", env = {} } = {}) {
 test("strict mode never blocks a prompt or a stop when roster is unavailable", (t) => {
   const box = sandbox();
   t.after(box.close);
-  const file = join(box.dir, "unusable");
-  writeFileSync(file, "");
-  const env = { ROSTER_DIR: file, ROSTER_STRICT: "1" };
+  writeFileSync(join(box.dir, "daemon.json"), "{}");
+  const env = { ROSTER_STRICT: "1" };
   const hook = (harness, event, extra) =>
     run(box, ["hook", "--harness", harness], {
       env,
@@ -30,9 +30,11 @@ test("strict mode never blocks a prompt or a stop when roster is unavailable", (
   for (const harness of ["claude", "codex"]) {
     // Hosts read exit code 2 as a refusal. Codex then repeats its turn without end.
     for (const event of ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]) {
+      // SessionEnd only contacts the daemon if there is a session to leave.
+      if (event === "SessionEnd") saveHookState(box.dir, harness, "s", { session: "worker" });
       const { code, out, err } = hook(harness, event);
       assert.deepEqual([code, out], [0, ""], harness + " " + event);
-      assert.match(err, /Roster hook/);
+      assert.match(err, /Roster hook: Unrecognized daemon/, harness + " " + event);
     }
     const write = hook(harness, "PreToolUse", { tool_name: "Write", tool_input: { file_path: "a" } });
     assert.equal(JSON.parse(write.out).hookSpecificOutput.permissionDecision, "deny");
