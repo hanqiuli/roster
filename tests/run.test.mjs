@@ -203,3 +203,20 @@ test("run starts the command in the requested working directory", async (t) => {
   const out = await box.cli("run", "--key", "task:work", "--cwd", cwd, "--", ...command);
   assert.equal(out.trim(), realpathSync(cwd));
 });
+
+test("a backward clock change cannot extend a short job wait", async () => {
+  const { claimInLine } = await import("../skills/roster/scripts/src/run.mjs");
+  const clock = Date.now;
+  const waits = [];
+  async function post(route, body) {
+    waits.push(body.wait);
+    Date.now = () => clock() - 3600000;
+    return { granted: waits.length > 1 };
+  }
+  try {
+    await claimInLine({ post }, { key: "task:test" }, 3, () => {});
+    assert(waits[1] <= 3, "requested " + waits[1] + " seconds");
+  } finally {
+    Date.now = clock;
+  }
+});

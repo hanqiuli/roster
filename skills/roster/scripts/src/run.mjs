@@ -13,10 +13,10 @@ const NOT_STARTED = 75;
 // Asks again until the claim is granted or the time is up. The daemon keeps the place
 // between requests, also while it restarts.
 export async function claimInLine(client, ask, seconds, waiting) {
-  const end = Date.now() + seconds * 1000;
+  const end = performance.now() + seconds * 1000;
   let first = !!waiting;
   for (;;) {
-    const left = Math.max(0, (end - Date.now()) / 1000);
+    const left = Math.max(0, (end - performance.now()) / 1000);
     try {
       const result = await client.post("/claim", { ...ask, wait: first ? 0 : Math.min(50, left) });
       if (result.granted || (!first && left <= 50)) return result;
