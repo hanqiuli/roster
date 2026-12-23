@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { join } from "node:path";
 import test from "node:test";
 import { createClient } from "../skills/roster/scripts/src/client.mjs";
@@ -147,4 +148,40 @@ test("dispatch validates postId, rejects author mismatch, and bounds rendered me
   });
   const mail = await s.request("/mail?session=bob");
   assert(mail.text.length < 2000, "rendered mail+dispatch metadata must stay bounded, got " + mail.text.length);
+});
+
+test("daemon returns 413 and closes connection on oversized chunked body", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  const info = await s.start();
+
+  const reply = await new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: info.port,
+        path: "/hello",
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + info.token,
+          "content-type": "application/json",
+          "transfer-encoding": "chunked",
+        },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () => resolve({ status: res.statusCode, connection: res.headers.connection, body }));
+      },
+    );
+    req.on("error", (err) => {
+      if (err.code !== "EPIPE" && err.code !== "ECONNRESET") reject(err);
+    });
+    req.write('{"task":"');
+    req.write("a".repeat(1_200_000));
+    req.end('"}');
+  });
+  assert.equal(reply.status, 413);
+  assert.equal(reply.connection, "close");
+  assert.equal((await s.request("/healthz")).ok, true);
 });
