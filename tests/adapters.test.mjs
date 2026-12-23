@@ -401,3 +401,21 @@ test("a broken guard reply is an outage, not a claim conflict", async (t) => {
     assert.match((await guard()).denial, /could not check/);
   }
 });
+
+test("a failed mail acknowledgment cannot undo a printed tool decision", async (t) => {
+  const box = profile(t);
+  const replies = [];
+  const client = {
+    dir: box.dir,
+    async post(route) {
+      if (route === "/hello") return { session: "worker", seq: 0 };
+      throw new Error("storage unavailable");
+    },
+    async get() {
+      return { text: "pending", messages: [{ seq: 1 }] };
+    },
+  };
+  const event = { hook_event_name: "PreToolUse", session_id: "thread", tool_name: "Bash", tool_input: { command: "ls" } };
+  await runHook("claude", event, client, (reply) => replies.push(reply));
+  assert.deepEqual(replies, [{ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "pending" } }]);
+});

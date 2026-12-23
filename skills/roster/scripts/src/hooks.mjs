@@ -210,5 +210,6 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   if (!context.length) return;
   if (context.length) result.additionalContext = context.join("\n");
   await emit({ hookSpecificOutput: result, ...(start && { systemMessage: "Roster session " + peer.id }) });
-  if (mail?.text) await peer.ack(mail);
+  // The host already has its one reply. Unacknowledged mail can be delivered again.
+  if (mail?.text) await peer.ack(mail).catch(() => {});
 }
