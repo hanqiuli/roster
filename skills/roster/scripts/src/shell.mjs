@@ -12,6 +12,7 @@ export function simpleCommands(text, outer = {}) {
     let command = blank();
     let list = found.length;
     let word, redirect;
+    let condition = false;
     const add = (part) => {
       word = (word ?? "") + part;
     };
@@ -19,14 +20,16 @@ export function simpleCommands(text, outer = {}) {
       if (word === undefined) return;
       if (redirect?.startsWith("<<") && redirect !== "<<<")
         heredocs.push({ command, end: word, tabs: redirect === "<<-" });
-      else if (!redirect) command.words.push(word);
+      else if (!redirect) {
+        if (word === "[[" && command.words.every((w) => /^(?:if|elif|while|until|!)$/.test(w))) condition = true;
+        if (word === "]]") condition = false;
+        command.words.push(word);
+      }
       else if (redirect.includes(">") && !(redirect === ">&" && /^(?:\d+-?|-)$/.test(word))) command.out.push(word);
       word = redirect = undefined;
     };
     const finish = () => {
       flush();
-      // Inside [[ ]] a > compares text.
-      if (command.words[0] === "[[") command.out = [];
       if (command.words.length || command.out.length) found.push(command);
       command = blank();
     };
@@ -54,6 +57,14 @@ export function simpleCommands(text, outer = {}) {
         continue;
       }
       const c = text[i];
+      // A comparison or logical operator inside [[ ]] is not a redirect or a command boundary.
+      if (condition && /[<>|&()\n]/.test(c)) {
+        flush();
+        if (condition) {
+          i++;
+          continue;
+        }
+      }
       if (c === close) {
         i++;
         break;

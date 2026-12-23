@@ -237,3 +237,10 @@ test("this machine is one host under all of its names", async (t) => {
   await box.request("/claim", { session: "other", key: "pod:127.0.0.1" }, 409);
   await box.request("/claim", { session: "other", key: "gpu:localhost:1" });
 });
+
+test("shell comparisons inside conditional lists do not write files", () => {
+  for (const text of ["if [[ z > held ]]; then cat held; fi", "[[ a == b && z > held ]]", "while [[ z > held ]]; do break; done"])
+    assert.deepEqual(commandChecks(text, "/w"), {}, text);
+  const out = "file:" + resolve("/w/log");
+  assert.deepEqual(commandChecks("[[ z > held ]] > log", "/w").check, [out]);
+});
