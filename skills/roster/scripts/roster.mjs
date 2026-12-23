@@ -196,15 +196,24 @@ async function inferSession(client) {
 async function explain(words, cwd, client, f) {
   if (!words.length) throw new TypeError("Pass a command after --");
   const command = words.length > 1 ? words : words[0];
-  const [{ commandChecks }, { rulesForCommand }, { normKey, relation }] = await Promise.all([
+  const [{ commandChecks }, { rulesForCommand }, { normKey, relation, clashes }] = await Promise.all([
     import("./src/resources.mjs"),
     import("./src/rules.mjs"),
     import("./src/claims.mjs"),
   ]);
   const { needs, problems } = rulesForCommand(command, cwd, client.dir);
   const { check = [] } = commandChecks(command, cwd);
-  const { claims, waits = [] } = await client.get("/board");
+  const { claims, waits = [], shares = [], sessions } = await client.get("/board");
   const session = f.session || process.env.ROSTER_SESSION || (await inferSession(client));
+  const owners = new Map(sessions.map((s) => [s.id, s.owner]));
+  const myOwner = owners.get(session);
+  const blocks = (key, who, raw, mode) => {
+    if (session && (who === session || who === myOwner || owners.get(who) === session)) return false;
+    const other = normKey(raw);
+    if (!other || !clashes(key, "x", other, mode)) return false;
+    return !shares.some((s) => s.members.includes(session) && s.members.includes(who) &&
+      [key, other].every((k) => ["eq", "a-anc"].includes(relation(normKey(s.key), k))));
+  };
   const wanted = [
     ...check.map((key) => ({ key: normKey(key), why: "the command names it", then: "checked, not claimed" })),
     ...needs.map(({ key, run, file, background }) => ({
@@ -215,8 +224,8 @@ async function explain(words, cwd, client, f) {
   ].filter(({ key }) => key);
   const results = wanted.map(({ key, why, then }, i) => {
     const alone = i >= check.length || key.scheme === "file";
-    const holder = claims.find((c) => c.holder !== session && relation(normKey(c.key), key) && (alone || c.mode === "x"))?.holder;
-    const first = i >= check.length && waits.find((w) => w.who !== session && w.keys.some((k) => relation(normKey(k), key)))?.who;
+    const holder = claims.find((c) => (alone || c.mode === "x") && blocks(key, c.holder, c.key, c.mode))?.holder;
+    const first = i >= check.length && waits.find((w) => w.keys.some((k) => blocks(key, w.who, k, w.mode)))?.who;
     const refused = holder ? holder + " holds it" : first && first + " waits in line for it";
     return { key: key.display, why, result: refused ? "refused, " + refused : then };
   });

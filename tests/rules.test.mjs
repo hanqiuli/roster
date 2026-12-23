@@ -210,3 +210,16 @@ test("repeating one rule cannot exceed the guard key limit", async (t) => {
   await hold("db:test");
   assert.match(await denial(Array(257).fill("npm test").join(" && ")), /claimed by peer/);
 });
+
+test("rules check respects shared parents and the caller's jobs", async (t) => {
+  const { box, cwd, hold, bash } = await project(t);
+  const { id } = (await box.request("/peers")).sessions.find((s) => s.harness === "claude");
+  await hold("file:" + cwd, { mode: "s" });
+  await box.request("/hello", { harness: "job", session: "job", owner: id });
+  await box.request("/claim", { session: "job", key: "port:3000" });
+  for (const command of ["echo hi > log", "vite --port 3000"]) {
+    assert.equal((await bash(command)).permissionDecision, undefined);
+    const args = ["rules", "check", "--json", "--cwd", cwd, "--session", id, "--", command];
+    assert.equal(JSON.parse(await box.cli(...args)).refused, false, command);
+  }
+});
