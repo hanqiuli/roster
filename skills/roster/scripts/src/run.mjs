@@ -23,7 +23,8 @@ export async function claimInLine(client, ask, seconds, waiting) {
       if (first) waiting(result);
       first = false;
     } catch (error) {
-      if (left < 1 || (error.status && error.status !== 503)) throw error;
+      const restarting = error.status === 503 && error.message === "Daemon is restarting";
+      if (left < 1 || (error.status && !restarting)) throw error;
       await delay(500);
     }
   }

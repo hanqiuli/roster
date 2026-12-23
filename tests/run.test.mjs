@@ -220,3 +220,14 @@ test("a backward clock change cannot extend a short job wait", async () => {
     Date.now = clock;
   }
 });
+
+test("a waiting job reports a storage error instead of retrying it", async () => {
+  const { claimInLine } = await import("../skills/roster/scripts/src/run.mjs");
+  let tries = 0;
+  async function post() {
+    if (++tries === 1) throw Object.assign(new Error("Storage error. Stop the daemon."), { status: 503 });
+    return { granted: true };
+  }
+  await assert.rejects(claimInLine({ post }, { key: "task:test" }, 10, () => {}), /Storage error/);
+  assert.equal(tries, 1);
+});
