@@ -221,8 +221,15 @@ export function createLeases({
 
   function inLine(place) {
     const at = waits.indexOf(place);
-    const number = 1 + queue.ahead(place, at).length;
-    const { wait: again, conflicts: held, waiting, advice } = deny(place, queue.blockers(place, at));
+    const ahead = queue.ahead(place, at);
+    const blockers = [...holders(place), ...ahead];
+    // The timeout itself can be the first check to notice an expired lease.
+    if (!blockers.length) {
+      settle();
+      return grants.get(place);
+    }
+    const number = 1 + ahead.length;
+    const { wait: again, conflicts: held, waiting, advice } = deny(place, blockers);
     const text = "You are number " + number + " in line. " + advice + ". Your place is kept, and roster sends you mail when it is your turn. To give it up, run: ";
     const { key, display } = place.keys[0];
     return {

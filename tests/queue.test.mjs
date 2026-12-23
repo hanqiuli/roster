@@ -149,3 +149,11 @@ test("an edit is refused with the command that waits for the file", async (t) =>
   await box.request("/release", { session: "peer", key: "file:" + file });
   assert.equal((await edit()).permissionDecision, undefined);
 });
+
+test("a wait ending after the last blocker expired returns a grant before the next sweep", async (t) => {
+  const { claim, holders } = await setup(t, ["first", "second"], { ROSTER_SWEEP_MS: "60000" });
+  await claim("first", "port:1", { ttlMs: 200 });
+  const grant = await claim("second", "port:1", { wait: 0.4 });
+  assert.equal(grant.granted, true);
+  assert.deepEqual(await holders(), { "port:1": "second" });
+});
