@@ -53,27 +53,29 @@ export function participant(client, hsid, describe, joined, session, signal) {
   const get = (route, query, options) => request("get", route, query, options);
 
   async function guard(tool, input, cwd) {
-    let files, keys;
+    let files, wanted;
     const strict = process.env.ROSTER_STRICT === "1";
     try {
-      ({ files, keys } = toolResources(tool, input, cwd, { strict }));
+      wanted = toolResources(tool, input, cwd, { strict });
+      files = wanted.files;
       if (!files.length && isWriteTool(tool, input))
         return { warnings: ["Roster could not identify the edit path."] };
     } catch {
       const message = "Roster could not identify the requested resources.";
       return strict ? { denial: message } : { warnings: [message] };
     }
-    if (!files.length && !keys.length) return {};
+    if (!Object.values(wanted).some((list) => list.length)) return {};
+    const changes = files.length + (wanted.check?.length ?? 0);
     let result;
     try {
-      result = await post("/guard", { files, keys });
+      result = await post("/guard", wanted);
     } catch (error) {
       if (error.status >= 400 && error.status < 500 && error.status !== 409 && files.length) {
         return { denial: error.message || "Roster rejected the edit." };
       }
       if (error.status !== 409) {
         const message = "Roster could not check the requested resources.";
-        if (files.length && strict) return { denial: message };
+        if (changes && strict) return { denial: message };
         return { warnings: [message] };
       }
       result = { ...error.data, granted: false };

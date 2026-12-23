@@ -4,6 +4,13 @@ const age = (t) => {
   return m < 1 ? "now" : `${m}m ago`;
 };
 
+// Peer text is placed inside tags that hosts treat as structure. Keep it from
+// opening or closing one, and indent later lines so they cannot pose as entries.
+const inert = (text) =>
+  String(text ?? "")
+    .replace(/<(?=[/!?a-z])/gi, "&lt;")
+    .replace(/\n/g, "\n    ");
+
 export function formatBoard(data, claimsOf) {
   const L = ["# roster board", ""];
   L.push(`## Live sessions (${data.sessions.length})`);
@@ -65,4 +72,4 @@ export function formatBoard(data, claimsOf) {
   return L.join("\n") + "\n";
 }
 
-export { age };
+export { age, inert };

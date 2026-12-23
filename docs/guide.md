@@ -212,7 +212,7 @@ with mode `0700`. Avoid network mounts and synced directories.
 | `ROSTER_SESSION` | Default session for existing-session CLI commands |
 | `ROSTER_TEAM` | Team label and default CLI forum |
 | `ROSTER_DISABLE=1` | Skip adapter participation |
-| `ROSTER_STRICT=1` | Deny recognized file edits if a guard check is unavailable |
+| `ROSTER_STRICT=1` | Deny recognized edits and shell writes if a guard check is unavailable |
 | `ROSTER_CONTEXT_FILE` | Optional local text injected by Claude Code and Codex hooks |
 
 Restart the daemon after changing the following settings. All times in this

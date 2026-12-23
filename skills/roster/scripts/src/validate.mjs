@@ -59,7 +59,7 @@ export function validate(input, method) {
       return "Invalid " + field;
     }
   }
-  for (const field of ["files", "keys", "dispatchIds", "tags"]) {
+  for (const field of ["files", "keys", "check", "trees", "dispatchIds", "tags"]) {
     const list = input[field];
     if (
       list !== undefined &&

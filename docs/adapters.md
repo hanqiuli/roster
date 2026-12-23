@@ -152,8 +152,9 @@ status_line_provider = { server = "roster-statusline", tool = "statusline" }
 ## Writing another adapter
 
 Call `toolResources` with the tool name, input, and an absolute working
-directory. It returns `files` for exclusive edit claims and `keys` for
-advisory shell activity. You can also construct these arrays directly if
+directory. It returns `files` for exclusive edit claims, `keys` for
+advisory shell activity, and `check` and `trees` for what a shell command
+would change. Pass the whole result to `/guard`. You can also construct these arrays directly if
 your host uses different payloads.
 
 ```js
@@ -179,7 +180,7 @@ Use a distinct, stable `hsid` for each real conversation. The daemon checks
 all files in a single request and rejects conflicting edits with HTTP 409.
 Handle failures before invoking the tool. The built-in hooks deny conflicts
 and let work continue with a warning if the daemon is unreachable. Set
-`ROSTER_STRICT=1` to deny recognized file writes during an outage or when
+`ROSTER_STRICT=1` to deny recognized writes, in tools and commands, during an outage or when
 the adapter cannot determine every file in an edit. Custom adapters can
 pass `{ strict: true }` as the fourth argument to `toolResources` and
 handle the resulting `TypeError` before running a tool.
@@ -187,6 +188,24 @@ handle the resulting `TypeError` before running a tool.
 
 The extractor reads file arguments and patch headers, including both paths
 of a move. Shell hints recognize common SSH targets, named tmux or screen
-jobs and cloud storage URLs. They cannot see every command, redirection,
-alias, variable expansion or symlink. Use explicit claims around scripts
-and resources the extractor cannot identify.
+jobs and cloud storage URLs.
+
+## What is checked in a shell command
+
+A command is refused when a peer holds something it would plainly change.
+Nothing is claimed, so logs and build output never fill the board.
+
+| Command | Checked |
+| --- | --- |
+| `> f`, `>> f`, `&> f`, `tee f`, `truncate -s 0 f` | The file |
+| `sed -i`, `perl -pi` | Each named file |
+| `cp a f`, `mv a f`, `rm f` | The file, and for `mv` the source too |
+| `rm -rf dir` | The folder and every claim inside it |
+| `git checkout -- f`, `git restore f` | The file or folder |
+| `git stash`, `git reset --hard`, `git clean` | A warning if a peer holds a file in that checkout |
+
+Quotes, heredocs, `cd`, subshells, `bash -c` and wrappers such as `sudo` or
+`timeout` are understood. A command sent over `ssh` changes another machine,
+so its files are left alone. These are not seen: variables, globs, `xargs`,
+`find -exec`, aliases, scripts, `make`, formatters, `patch`, and code passed
+to Python or Node. Use explicit claims around those.

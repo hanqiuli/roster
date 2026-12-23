@@ -97,6 +97,9 @@ console.log(workers[0].hsid, workers[0].session);
 A guard checks all file paths in one operation. An overlap returns HTTP 409
 and leaves no partial grants. `keys` record advisory activity for other
 resources. Reserve them separately with `/claim` when you need exclusion.
+`check` lists resources a command would change: the request is denied if a
+peer holds one, and nothing is claimed for them. `trees` lists checkouts a
+command rewrites as a whole, such as a hard reset. It only adds a warning.
 
 ```js
 import { toolResources } from "@hanqiuli/roster/resources";
@@ -116,7 +119,7 @@ async function guardedEdit(client, session, patch, apply) {
 }
 ```
 
-Pass at most 256 files or 256 advisory keys per request. Supply file keys
+Pass at most 256 entries in each list. Supply file keys
 such as `file:/project/src/main.js`. `autoOnly` leaves explicit claims
 in place. Renewing a grant keeps its epoch. Serialize overlapping edits
 within one session, or give independent workers their own sessions.

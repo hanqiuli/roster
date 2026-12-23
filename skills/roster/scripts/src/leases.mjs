@@ -1,5 +1,8 @@
+import { dirname } from "node:path";
+import { age, inert } from "./board.mjs";
 import { ClaimIndex, normKey, relation } from "./claims.mjs";
 import { setting } from "./config.mjs";
+import { repoRoot } from "./presence.mjs";
 
 const leaseMs = setting("LEASE_MS", 45 * 60_000);
 const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
@@ -7,6 +10,17 @@ const bad = (error) => ({ error, code: 400 });
 function grantKey(raw) {
   const key = normKey(raw);
   return key && key.key.length <= 8192 ? key : null;
+}
+
+
+function describe(want, hits) {
+  const lines = hits.slice(0, 3).map((c) => {
+    const through = c.key === want.key ? "" : " through " + c.display;
+    const about = [inert(c.note).replace(/\s+/g, " ").slice(0, 120), age(c.since)].filter(Boolean).join(", ");
+    return want.display + " is claimed by " + c.holder + through + " (" + about + ")";
+  });
+  if (hits.length > 3) lines.push(hits.length - 3 + " more claims overlap");
+  return lines.join(". ");
 }
 
 export function createLeases({ state, emit, isLive, save, markClaim }) {
@@ -82,8 +96,22 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       display: want.display,
       code: 409,
       conflicts: hits,
-      advice: want.display + " is held by " + [...new Set(hits.map((c) => c.holder))].join(", "),
+      advice: describe(want, hits),
     };
+  }
+
+  // A stash or hard reset rewrites every file of a checkout, except in a checkout nested inside it.
+  function rewrites(who, tree) {
+    const root = tree.display;
+    const onDisk = (path) => (process.platform === "win32" ? path.replace(/^\/(?=\w:)/, "") : path);
+    const checkout = (path) => normKey("file:" + repoRoot(dirname(onDisk(path))))?.display;
+    const hits = conflicts(tree, "x", who).filter(
+      ({ display }) => !display.startsWith(root + "/") || checkout(display) === root,
+    );
+    if (!hits.length) return [];
+    const held = hits.slice(0, 3).map((c) => c.display + " (" + c.holder + ")");
+    if (hits.length > 3) held.push(hits.length - 3 + " more");
+    return ["This command changes all of " + root + ", where peers hold " + held.join(", ")];
   }
 
   function acquire(who, want, { mode = "x", note = "", ttlMs, quiet = false }) {
@@ -179,6 +207,11 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
     return Array.from(index.owned(id), ([, c]) => c.parsed.display);
   }
 
+  function refuse(want, hits) {
+    const denial = deny(want, hits);
+    return { ...denial, warn: [denial.advice] };
+  }
+
   const handlers = {
     "POST /claim"(b) {
       const want = grantKey(b.key);
@@ -188,7 +221,7 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       return hits.length ? deny(want, hits) : acquire(b.session, want, b);
     },
 
-    "POST /guard"({ session, files = [], keys = [] }) {
+    "POST /guard"({ session, files = [], keys = [], check = [], trees = [] }) {
       const paths = files.map(grantKey);
       const remote = keys.map(normKey);
       if (paths.some((k) => k?.scheme !== "file") || remote.includes(null)) return bad("Invalid guard key");
@@ -196,9 +229,14 @@ export function createLeases({ state, emit, isLive, save, markClaim }) {
       // The full check and all grants run synchronously in one turn of the event loop.
       for (const file of edits) {
         const hits = conflicts(file, "x", session);
-        if (hits.length) return { ...deny(file, hits), warn: [file.display + " is claimed by " + hits[0].holder] };
+        if (hits.length) return refuse(file, hits);
+      }
+      for (const key of check.map(normKey).filter(Boolean)) {
+        const hits = conflicts(key, "x", session);
+        if (hits.length) return refuse(key, hits);
       }
       const { warn } = touch(session, [...edits, ...remote]);
+      for (const tree of trees.map(normKey).filter(Boolean)) warn.push(...rewrites(session, tree));
       const claims = edits.map((file) => acquire(session, file, { quiet: true, note: "editing" }));
       return { granted: true, claims, warn };
     },

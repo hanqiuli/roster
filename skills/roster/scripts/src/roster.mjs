@@ -2,7 +2,7 @@ import path from "node:path";
 import { OMP_SESSIONS, probe, pstartOf, samePstart, scanOmp, repoRoot } from "./presence.mjs";
 import { peerSummary } from "./peers.mjs";
 import { createRegistry } from "./registry.mjs";
-import { age, formatBoard } from "./board.mjs";
+import { age, formatBoard, inert } from "./board.mjs";
 import { createForums } from "./forums.mjs";
 import { createLeases } from "./leases.mjs";
 import { normKey } from "./claims.mjs";
@@ -27,12 +27,6 @@ const FORGET_MS = 7 * 24 * 60 * 60_000;
 const FORUM_TITLE_CAP = 120;
 const CTRL_RE = /[\x00-\x1f\x7f]/;
 const PASSIVE_KINDS = new Set(["ack", "fyi", "done", "noted", "shared", "unshared"]);
-// Peer text is placed inside tags that hosts treat as structure. Keep it from
-// opening or closing one, and indent later lines so they cannot pose as entries.
-const inert = (text) =>
-  String(text ?? "")
-    .replace(/<(?=[/!?a-z])/gi, "&lt;")
-    .replace(/\n/g, "\n    ");
 const log = (msg) => console.error(new Date().toISOString(), msg);
 const {
   routes: leaseRoutes,

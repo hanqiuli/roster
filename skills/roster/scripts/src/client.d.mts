@@ -188,7 +188,10 @@ export interface PostRoutes {
   "/beat": [Actor & Mode & { pid?: number; focus?: string; task?: string; busy?: boolean }, Brief & OK];
   "/idle": [Actor & { checkMail?: boolean }, OK & Omit<Mail, "text"> & { text?: string; busy: boolean }];
   "/claim": [Actor & { key: string; note?: string; mode?: Claim["mode"]; ttlMs?: number; quiet?: boolean }, Grant];
-  "/guard": [Actor & { files?: string[]; keys?: string[] }, { granted: true; warn: string[]; claims: Grant[] }];
+  "/guard": [
+    Actor & { files?: string[]; keys?: string[]; check?: string[]; trees?: string[] },
+    { granted: true; warn: string[]; claims: Grant[] },
+  ];
   "/touch": [Actor & ({ keys: string[] } | { key: string }), OK & { warn: string[] }];
   "/release": [
     Actor &
