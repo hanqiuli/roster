@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 import { inert } from "./board.mjs";
 import { normKey } from "./claims.mjs";
@@ -7,6 +7,7 @@ import { simpleCommands, visitCommands } from "./shell.mjs";
 
 const MAX_BYTES = 65_536;
 const MAX_RULES = 100;
+const CTRL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 // A key ends up in text and commands that agents read, so it holds no spaces, quotes or markup.
 const KEY = /^[\w@%+=:,./-]{1,200}$/;
 
@@ -14,7 +15,7 @@ function parseRule({ run, needs } = {}, i) {
   const fail = (why) => {
     throw new Error("rule " + (i + 1) + " " + why);
   };
-  if (typeof run !== "string" || run.length > 500) fail('needs a "run" command');
+  if (typeof run !== "string" || run.length > 500 || CTRL.test(run)) fail('needs a "run" command');
   const [command, ...more] = simpleCommands(run);
   if (!command || more.length || command.out.length) fail('must have one simple command in "run"');
   if (command.words.some((word, at) => word.includes("*") && (word !== "*" || !at)))
@@ -28,13 +29,26 @@ function parseRule({ run, needs } = {}, i) {
 
 // A repository is untrusted: a bad file turns into one message and no rules.
 function readRules(file) {
+  let fd;
   try {
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) return null;
+    const pre = lstatSync(file, { throwIfNoEntry: false });
+    if (!pre) return null;
+    if (!pre.isFile() || pre.size > MAX_BYTES) throw new Error("it is not a regular file up to 64 KiB");
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0);
+    fd = openSync(file, flags);
+    const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error("it is not a regular file up to 64 KiB");
+    const buf = Buffer.allocUnsafe(MAX_BYTES + 1);
+    let total = 0;
+    for (;;) {
+      const n = readSync(fd, buf, total, buf.length - total, null);
+      if (!n) break;
+      total += n;
+      if (total > MAX_BYTES) throw new Error("it is not a regular file up to 64 KiB");
+    }
     let rules;
     try {
-      ({ rules } = JSON.parse(readFileSync(file, "utf8")));
+      ({ rules } = JSON.parse(buf.subarray(0, total).toString("utf8")));
     } catch {
       throw new Error("it is not valid JSON");
     }
@@ -42,7 +56,11 @@ function readRules(file) {
       throw new Error('it needs a "rules" list with at most ' + MAX_RULES + " entries");
     return { file, rules: rules.map(parseRule) };
   } catch (error) {
-    return { file, rules: [], error: error.message };
+    if (error.code === "ENOENT") return null;
+    const message = error.code === "ELOOP" ? "it is not a regular file up to 64 KiB" : error.message;
+    return { file, rules: [], error: message };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
