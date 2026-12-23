@@ -167,3 +167,14 @@ test("sharing a file serves an eligible waiter without an unrelated release", as
   assert.deepEqual(await line(), []);
   assert.match((await mail("ben")).at(-1), /Your turn/);
 });
+
+test("cleanup for an old epoch cannot cancel a later place in line", async (t) => {
+  const { box, claim, release, line } = await setup(t);
+  const key = "port:2";
+  const { epoch } = await claim("ben", key);
+  await release("ben", key);
+  await claim("ann", key);
+  await claim("ben", key, { wait: 0 }, 202);
+  await box.request("/release", { session: "ben", key, epoch }, 409);
+  assert.deepEqual(await line(), [["ben", key, 1]]);
+});

@@ -365,7 +365,9 @@ export function createLeases({
     const { x, s } = index.slots(want, who);
     const mine = [...x, ...s].filter((key) => state.claims[key]?.holder === who);
     if (!mine.length) {
-      if (!autoOnly && queue.leave((w) => w.who === who && w.keys.some((k) => k.key === want.key))) {
+      const waiting = (w) => w.who === who && w.keys.some((k) => k.key === want.key);
+      if (epoch != null && waits.some(waiting)) return { ok: false, error: "Stale claim epoch", code: 409 };
+      if (!autoOnly && queue.leave(waiting)) {
         settleLater();
         commit(true);
         return { ok: true, place: "given up" };
