@@ -54,7 +54,7 @@ export function createNameAllocator(dir, sessions) {
         .toLowerCase()
         .replace(/[^a-z0-9._-]+/g, "-")
         .replace(/^-+|-+$/g, "");
-      if (validId(base) && free(base)) return base;
+      if (validId(base) && base !== "roster" && free(base)) return base;
     }
     const h = hash32(seed);
     if (!table && first < firstNames.length) {

@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { age, inert } from "./board.mjs";
+import { age, inert, oneLine } from "./board.mjs";
 import { ClaimIndex, clashes, normKey, relation } from "./claims.mjs";
 import { setting } from "./config.mjs";
 import { repoRoot } from "./presence.mjs";
@@ -10,6 +10,9 @@ const covers = (a, b) => ["eq", "a-anc"].includes(relation(a, b));
 const bad = (error) => ({ error, code: 400 });
 const MAX_PLACES = 1000;
 const MAX_PLACES_EACH = 32;
+const MAX_CLAIMS = setting("MAX_CLAIMS", 20_000);
+const MAX_TOUCHES = setting("MAX_TOUCHES", 4_000);
+const MAX_SHARES = setting("MAX_SHARES", 500);
 function grantKey(raw) {
   const key = normKey(raw);
   return key && key.key.length <= 8192 ? key : null;
@@ -19,10 +22,10 @@ function grantKey(raw) {
 function describe(blockers) {
   const lines = blockers.slice(0, 3).map(({ want, claim, wait }) => {
     const { note, since } = claim ?? wait;
-    const about = [inert(note).replace(/\s+/g, " ").slice(0, 120), age(since)].filter(Boolean).join(", ");
-    const through = !claim || claim.key === want.key ? "" : " through " + claim.display;
-    const who = claim ? " is claimed by " + claim.holder + (claim.owner ? ", a job of " + claim.owner : "") + inert(through) : " goes first to " + wait.who + ", who waits in line";
-    return inert(want.display) + who + " (" + about + ")";
+    const about = [oneLine(note, 120), age(since)].filter(Boolean).join(", ");
+    const through = !claim || claim.key === want.key ? "" : " through " + oneLine(claim.display, 240);
+    const who = claim ? " is claimed by " + claim.holder + (claim.owner ? ", a job of " + claim.owner : "") + through : " goes first to " + wait.who + ", who waits in line";
+    return oneLine(want.display, 240) + who + " (" + about + ")";
   });
   if (blockers.length > 3) lines.push(blockers.length - 3 + " more claims overlap");
   return lines.join(". ");
@@ -60,6 +63,27 @@ export function createLeases({
     state.shares[JSON.stringify([parsed.key, share.members])] = { ...share, parsed, key: parsed.key, display: parsed.display };
   }
   const index = new ClaimIndex(state.claims);
+  let touchCount = Object.keys((state.touches ??= {})).length;
+
+  function addTouch(key, display) {
+    if (Object.hasOwn(state.touches, key)) return state.touches[key];
+    if (touchCount >= MAX_TOUCHES) {
+      const existing = Object.keys(state.touches);
+      for (const old of existing.slice(0, Math.max(0, existing.length - MAX_TOUCHES + 1))) delete state.touches[old];
+      touchCount = Object.keys(state.touches).length;
+    }
+    touchCount++;
+    return (state.touches[key] = { key, raw: display, by: {} });
+  }
+
+  function newClaimSlots(who, keys, mode = "x") {
+    let added = 0;
+    for (const want of keys) {
+      const slot = index.slots(want, who)[mode][0];
+      if (!Object.hasOwn(state.claims, slot)) added++;
+    }
+    return added;
+  }
 
   const ownerOf = (id) => state.sessions?.[id]?.owner;
   // A session and a job it started never block each other. Two of its jobs do.
@@ -277,9 +301,9 @@ export function createLeases({
       ({ display }) => !display.startsWith(root + "/") || checkout(display) === root,
     );
     if (!hits.length) return [];
-    const held = hits.slice(0, 3).map((c) => inert(c.display) + " (" + c.holder + ")");
+    const held = hits.slice(0, 3).map((c) => oneLine(c.display, 240) + " (" + c.holder + ")");
     if (hits.length > 3) held.push(hits.length - 3 + " more");
-    return ["This command changes all of " + inert(root) + ", where peers hold " + held.join(", ")];
+    return ["This command changes all of " + oneLine(root, 240) + ", where peers hold " + held.join(", ")];
   }
 
   function acquire(who, want, { mode = "x", note = "", ttlMs, quiet = false }) {
@@ -354,12 +378,14 @@ export function createLeases({
       for (const [, c] of index.owned(who)) mine ||= !c.auto && c.mode === "x" && covers(c.parsed, want);
       if (mine) continue;
       acquire(who, want, { note });
-      kept.push(want.display);
+      kept.push(want);
     }
     return kept.map(
-      (key) =>
-        "You hold " + key + " because the command runs in the background. When it has ended, run: " +
-        "roster release --session " + who + " --key " + key,
+      (want) =>
+        "You hold " +
+        oneLine(want.display, 240) +
+        " because the command runs in the background. When it has ended, run: " +
+        command("release", { who, keys: [want], mode: "x" }),
     );
   }
 
@@ -402,7 +428,7 @@ export function createLeases({
     const now = Date.now();
     const warn = [];
     for (const k of keys) {
-      const t = (state.touches[k.key] ??= { key: k.key, raw: k.display, by: {} });
+      const t = addTouch(k.key, k.display);
       t.by[who] = now;
       let owners, coOwners, using;
       for (const [slot, c] of index.related(k)) {
@@ -415,7 +441,7 @@ export function createLeases({
         if (id !== who && isLive(id)) (using ??= new Set()).add(id);
       }
       if (!owners && !coOwners && !using) continue;
-      const name = "\x60" + k.display + "\x60";
+      const name = "\x60" + oneLine(k.display, 240) + "\x60";
       if (owners) warn.push(name + " is claimed by " + [...owners].join(", "));
       else if (coOwners)
         warn.push(name + " is co-owned with " + [...coOwners].join(", ") + ". Re-read before editing.");
@@ -445,6 +471,8 @@ export function createLeases({
       const place = queue.find(ask);
       const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
       if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
+      if (index.size + newClaimSlots(who, keys, mode) > MAX_CLAIMS)
+        return { granted: false, code: 429, error: "Too many active claims in profile" };
       if (place) queue.leave((w) => w === place);
       return grant(ask, b.quiet);
     },
@@ -471,6 +499,9 @@ export function createLeases({
         if (hits.length)
           return refuse({ who: session, keys: [key] }, hits.map((claim) => ({ want: key, claim })));
       }
+      const wanted = [...edits, ...during, ...lasting];
+      if (index.size + newClaimSlots(session, wanted, "x") > MAX_CLAIMS)
+        return { granted: false, code: 429, error: "Too many active claims in profile" };
       const { warn } = touch(session, [...edits, ...remote]);
       for (const key of check.map(normKey).filter(Boolean))
         for (const [, c] of index.related(key))
@@ -542,6 +573,8 @@ export function createLeases({
       if (!peers.every(isLive)) return { code: 404, error: "Co-owners must be live sessions" };
       const members = [b.session, ...peers].sort();
       const id = JSON.stringify([want.key, members]);
+      if (!Object.hasOwn(state.shares, id) && Object.keys(state.shares).length >= MAX_SHARES)
+        return { code: 429, error: "Too many active co-ownership grants" };
       state.shares[id] = {
         key: want.key,
         display: want.display,

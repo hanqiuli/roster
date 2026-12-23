@@ -7,7 +7,7 @@ export function simpleCommands(text, outer = {}) {
   const found = [];
   const heredocs = [];
   let i = 0;
-  function run(scope, close) {
+  function run(scope, close, depth = 0) {
     const blank = () => ({ words: [], stdin: "", out: [], scope });
     let command = blank();
     let list = found.length;
@@ -33,7 +33,9 @@ export function simpleCommands(text, outer = {}) {
       if (command.words.length || command.out.length) found.push(command);
       command = blank();
     };
-    const nested = (end) => run(Object.create(scope), end);
+    const nested = (end) => {
+      if (depth < 64) run(Object.create(scope), end, depth + 1);
+    };
     const substitute = (length, end) => {
       i += length;
       if (!arithmetic()) nested(end);

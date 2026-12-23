@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { inert } from "../src/board.mjs";
 import { isWriteTool, shellCall, toolResources } from "../src/resources.mjs";
 import { rulesForCommand } from "../src/rules.mjs";
 
@@ -90,7 +91,8 @@ export function participant(client, hsid, describe, joined, session, signal) {
     try {
       wanted = toolResources(tool, input, cwd, { strict });
       files = wanted.files;
-      const keys = (background) => [...new Set(needs.filter((n) => n.background === background).map((n) => n.key.key))];
+      const keys = (background) =>
+        [...new Set(needs.filter((n) => n.background === background).map((n) => n.key.key))].slice(0, 256);
       if (needs.length)
         Object.assign(wanted, { hold: keys(false), background: keys(true), call, note: needs[0].run });
       if (!files.length && isWriteTool(tool, input))
@@ -125,7 +127,7 @@ export function participant(client, hsid, describe, joined, session, signal) {
       .join(", ");
     if (!holders && !result.waiting?.length) return unavailable();
     const rule = needs.find((n) => n.key.key === result.key);
-    const why = rule ? '. A rule in ' + basename(rule.file) + ' says "' + rule.run + '" needs it' : "";
+    const why = rule ? '. A rule in ' + basename(rule.file) + ' says "' + inert(rule.run) + '" needs it' : "";
     const [reason, ...advice] = Array.isArray(result.warn) ? result.warn : [];
     return {
       denial: [(reason || result.error || "File claimed by " + (holders || "another session")) + why, ...advice].join("\n"),

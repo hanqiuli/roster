@@ -122,10 +122,15 @@ export class ClaimIndex {
   #root = branch();
   #owners = new Map();
   #claims;
+  #size = 0;
 
   constructor(claims) {
     this.#claims = claims;
     for (const [slot, claim] of Object.entries(claims)) this.#add(slot, claim, parseClaim(slot, claim));
+  }
+
+  get size() {
+    return this.#size;
   }
 
   #add(slot, claim, parsed) {
@@ -135,6 +140,7 @@ export class ClaimIndex {
       node = node.children.get(part);
     }
     node.entries.set(slot, claim);
+    this.#size++;
 
     if (!this.#owners.has(claim.holder)) this.#owners.set(claim.holder, new Map());
     const keys = this.#owners.get(claim.holder);
@@ -170,7 +176,7 @@ export class ClaimIndex {
       parent.children.delete(part);
       node = parent;
     }
-    return delete this.#claims[slot];
+    return delete this.#claims[slot] && (--this.#size, true);
   }
 
   slots(parsed, who) {

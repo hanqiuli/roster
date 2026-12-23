@@ -65,17 +65,17 @@ Register `integrations/antigravity.mjs` for camelCase hook payloads in
 {
   "roster": {
     "SessionStart": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ],
     "PreInvocation": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ],
     "PreToolUse": [{
       "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch|run_command",
-      "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
+      "hooks": [{ "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }]
     }],
     "Stop": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ]
   }
 }
@@ -138,8 +138,8 @@ For Antigravity or Claude Code, configure a command that receives the host's
 status JSON on standard input. Use the corresponding command.
 
 ```sh
-node /path/to/roster/integrations/statusline.mjs agy
-node /path/to/roster/integrations/statusline.mjs claude
+node "/path/to/roster/integrations/statusline.mjs" agy
+node "/path/to/roster/integrations/statusline.mjs" claude
 ```
 
 For Codex builds that support a status line provider over MCP, merge these

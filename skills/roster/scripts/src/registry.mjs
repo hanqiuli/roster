@@ -26,7 +26,7 @@ export function createRegistry(dir, sessions) {
     allocate.reset();
   }
 
-  function batch(input, hello) {
+  function batch(input, hello, reserveRoom) {
     const { harness, team, hsids } = input;
     const valid = (s) => typeof s === "string" && s.length > 0 && s.length <= 128 && s.trim() === s;
     if (!valid(harness) || !valid(team) || Object.keys(input).length !== 3)
@@ -39,11 +39,15 @@ export function createRegistry(dir, sessions) {
       new Set(hsids).size !== hsids.length
     )
       return { code: 400, error: "Supply 1 to 10000 distinct worker IDs up to 128 characters each" };
+    let adding = 0;
     for (const hsid of hsids) {
       const existing = find(harness, hsid);
       if (existing && existing.team !== team)
         return { code: 409, error: "A worker ID is already registered with a different team" };
+      if (!existing) adding++;
     }
+    if (adding && reserveRoom && !reserveRoom(adding))
+      return { code: 429, error: "Too many sessions in profile" };
     const workers = hsids.map((hsid) => {
       const { session } = hello({ harness, team, hsid, mode: "quiet" });
       return { hsid, session };

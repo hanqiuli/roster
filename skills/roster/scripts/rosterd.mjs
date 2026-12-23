@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { version } from "./src/version.mjs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -39,25 +39,51 @@ const assets = new Map([
   ["/panel/style.css", ["style.css", "text/css"]],
 ]);
 
+const TOO_LARGE = Symbol("too-large");
+
+function sameBearer(header, secret) {
+  if (typeof header !== "string" || !secret) return false;
+  const a = Buffer.from(header);
+  const b = Buffer.from("Bearer " + secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = "";
     let bytes = 0;
+    let done = false;
     req.setEncoding("utf8");
     req.on("data", (part) => {
+      if (done) return;
       bytes += Buffer.byteLength(part);
-      if (bytes > 1_000_000) resolve(null);
-      else raw += part;
+      if (bytes > 1_000_000) {
+        done = true;
+        req.pause();
+        resolve(TOO_LARGE);
+      } else raw += part;
     });
     req.on("end", () => {
-      if (bytes > 1_000_000) return;
+      if (done) return;
+      done = true;
       try {
         resolve(JSON.parse(raw || "{}"));
       } catch (error) {
         reject(error);
       }
     });
-    req.on("error", reject);
+    req.on("close", () => {
+      if (!done) {
+        done = true;
+        reject(new Error("Request aborted"));
+      }
+    });
+    req.on("error", (error) => {
+      if (!done) {
+        done = true;
+        reject(error);
+      }
+    });
   });
 }
 
@@ -99,8 +125,8 @@ const server = createServer(async (req, res) => {
     }
   }
   const auth = req.headers.authorization;
-  const readPanel = panel?.expires > Date.now() && auth === "Bearer " + panel.key && route === "GET /board";
-  if (auth !== "Bearer " + token && !readPanel) return fail(401, "Use the token in your private daemon.json");
+  const readPanel = panel?.expires > Date.now() && sameBearer(auth, panel.key) && route === "GET /board";
+  if (!sameBearer(auth, token) && !readPanel) return fail(401, "Use the token in your private daemon.json");
   const unavailable = () =>
     fail(503, "Storage error. Stop the daemon, inspect daemon.log and restore a consistent profile.");
   if (route === "GET /healthz")
@@ -112,13 +138,21 @@ const server = createServer(async (req, res) => {
   let input;
   if (req.method === "GET") input = Object.fromEntries(url.searchParams);
   else {
-    if (Number(req.headers["content-length"]) > 1_000_000) return fail(413, "Request too large");
+    if (Number(req.headers["content-length"]) > 1_000_000) {
+      res.setHeader("connection", "close");
+      return fail(413, "Request too large");
+    }
     try {
       input = await readBody(req);
     } catch {
       return fail(400, "Invalid JSON");
     }
-    if (input === null) return fail(400, "Expected a JSON object under 1 MB");
+    if (input === TOO_LARGE) {
+      res.setHeader("connection", "close");
+      fail(413, "Request too large");
+      res.once("finish", () => req.socket?.end());
+      return;
+    }
   }
   try {
     const error = validate(input, req.method);
