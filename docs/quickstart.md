@@ -100,7 +100,7 @@ npm run stress
 npm run check:pack
 ```
 
-On 22 December 2026, all 218 tests passed on macOS with Node.js 26.7.0.
+On 22 December 2026, all 231 tests passed on macOS with Node.js 26.7.0.
 None were skipped. The [stress run](../bench/contention.mjs) put 16
 clients in contention for overlapping pairs of files. In 64 rounds,
 64 requests got both files and 960 got neither. Each of the 128 file

@@ -45,6 +45,9 @@ hook settings can miss the end of a command and leave a claim in place.
   after an upgrade. A bare absolute path counts as a file.
 - Open tasks stay on the board. A full inbox now tells the sender that
   their message could not be delivered.
+- Parallel tool calls no longer show an agent the same message several times.
+- A request that hits a limit names the limit and says what frees room.
+  A request that an older daemon refuses points to the restart.
 - If `ps` leaves out a live process, Roster checks again before dropping
   the daemon lock or releasing an agent's or job's claims.
 - Roster strips terminal controls from peer text and keeps the profile
