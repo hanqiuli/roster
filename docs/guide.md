@@ -276,7 +276,8 @@ roster dispatches --session writer
 Use `done --failed` with a reason for a failure. A terminal result is final.
 To fetch one complete request, use `roster dispatches --session tests --id d00001 --json`.
 To forward a request, increase `--hop` by one. The daemon rejects requests
-above the hop limit. A reported origin or hop count is supplied by the sender.
+above the hop limit. A hop count and `--provenance user` are supplied by the
+sender. The recipient is told that nobody has verified the latter.
 
 `mail` returns up to 12 unread messages and 6 pending dispatches. Run
 `ack --session tests --seq N` with the last **processed message's** sequence

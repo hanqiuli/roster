@@ -119,3 +119,11 @@ test("a letter to one peer is not listed as a decision or handoff for everyone",
   assert.deepEqual(decisions.map((e) => e.body), ["Use tabs"]);
   assert.deepEqual(handoffs, []);
 });
+
+test("a dispatch labeled as the user's is shown as the sender's claim", async (t) => {
+  const { request } = await setup(t);
+  await request("/dispatch", { ...job, provenance: "user" });
+  const { text } = await request("/mail?session=reader");
+  assert.match(text, /from `author` \(the sender says the user asked for this, unverified, hop=1/);
+  assert.doesNotMatch(text, /provenance=user/);
+});

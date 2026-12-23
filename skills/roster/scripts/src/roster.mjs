@@ -213,7 +213,7 @@ function dispatchBlock(id, dispatches) {
   const lines = dispatches.map((d) => {
     const refPart = d.channel && d.postId ? ` [forum ${inert(d.channel)} ${inert(d.postId)}]` : "";
     return [
-      `- **${d.id}** from \`${d.from}\` (provenance=${d.provenance || "agent"}, hop=${d.hop || 1}/${MAX_HOP}, ${age(d.ts)})${refPart}`,
+      `- **${d.id}** from \`${d.from}\` (${d.provenance === "user" ? "the sender says the user asked for this, unverified, " : ""}hop=${d.hop || 1}/${MAX_HOP}, ${age(d.ts)})${refPart}`,
       `  title: ${inert(d.title)}`,
       `  body: ${preview(d, id, limit)}`,
     ].join("\n");
