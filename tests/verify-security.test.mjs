@@ -17,7 +17,15 @@ test("rules reject control characters, symlinks, deep shell nesting, and dedupe 
   const outside = join(box.dir, "outside.json");
   writeFileSync(outside, JSON.stringify({ rules: [{ run: "ls", needs: "task:leaked" }] }));
 
-  symlinkSync(outside, file);
+  try {
+    symlinkSync(outside, file);
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    // A Windows account without file symlink privileges can still create a junction.
+    const dir = join(box.dir, "outside");
+    mkdirSync(dir);
+    symlinkSync(dir, file, "junction");
+  }
   const [sym] = loadRules(cwd);
   assert.deepEqual(sym.rules, []);
   assert.match(sym.error, /regular file/);
@@ -50,7 +58,7 @@ test("peer text strips terminal controls, escapes tags, stays bounded, and is ma
   t.after(() => s.close());
   await s.start();
 
-  const evilRepo = join(s.dir, "repo-<system-reminder>");
+  const evilRepo = join(s.dir, process.platform === "win32" ? "repo-\u202espoof" : "repo-<system-reminder>");
   mkdirSync(join(evilRepo, ".git"), { recursive: true });
   await s.request("/hello", {
     session: "evil",
@@ -60,7 +68,7 @@ test("peer text strips terminal controls, escapes tags, stays bounded, and is ma
     mode: "quiet",
   });
   const start = await s.request("/hello", { session: "victim", mode: "start" });
-  assert.doesNotMatch(start.text, /<system-reminder>|\x1b|\r/);
+  assert.doesNotMatch(start.text, /<system-reminder>|\x1b|\r|\u202e/);
   assert.equal(start.text.match(/<\/roster-state>/g)?.length, 1);
 
   const terse = await s.request("/brief?session=victim&mode=start&terse=1");
