@@ -190,3 +190,15 @@ test("giving up a place wakes the waiting request immediately", async (t) => {
   assert.match(answer?.error ?? "still waiting", /given up/);
   assert.deepEqual((await box.request("/board")).waits, []);
 });
+
+test("a quiet claim stays automatic after waiting through a restart", async (t) => {
+  const { box, claim, release } = await setup(t);
+  await claim("ann", "port:1");
+  await claim("ben", "port:1", { wait: 0, quiet: true }, 202);
+  await box.crash();
+  await box.start();
+  await release("ann", "port:1");
+  const [held] = (await box.request("/board")).claims;
+  assert.equal(held.holder, "ben");
+  assert.equal(held.auto, true);
+});

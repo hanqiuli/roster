@@ -86,7 +86,8 @@ export function createLeases({
       changed = true;
       queue.leave((w) => w === wait);
       if (!live) continue;
-      grants.set(wait, grant(wait));
+      grants.set(wait, grant(wait, wait.quiet));
+      if (wait.quiet) notifyWaiters();
       if (!polls.has(wait)) tell(wait);
     }
     if (!changed) return;
@@ -440,7 +441,7 @@ export function createLeases({
         return bad("Invalid key. Use file:/absolute/path, pod:host, or task:slug.");
       if (b.mode !== undefined && b.mode !== "x" && b.mode !== "s") return bad("Mode must be x or s");
       const { session: who, mode = "x", note = "", ttlMs = null } = b;
-      const ask = { who, keys, mode, note, ttlMs, since: Date.now() };
+      const ask = { who, keys, mode, note, ttlMs, quiet: b.quiet, since: Date.now() };
       const place = queue.find(ask);
       const blockers = queue.blockers(ask, place ? waits.indexOf(place) : waits.length);
       if (blockers.length) return b.wait == null ? deny(ask, blockers) : wait(ask, Number(b.wait), response);
