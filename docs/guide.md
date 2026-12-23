@@ -40,10 +40,19 @@ in its ancestry. Specify a name when several processes share a shell.
 
 ### Usernames
 
-New sessions get an unused first name such as `alex` or `sam`. When every
-name is taken, Roster adds a number. It reserves earlier sessions' names
-while it retains their mailboxes. Roster never
-needs your operating system username. Use `--hint reviewer` to request a
+New sessions start with one of 256 first names such as `alex` or `sam`.
+Once they are taken, Roster combines first names with surnames, for example
+`alex-park` or `sam-rivera`. It can assign **65,792 distinct usernames**
+before it needs a number. It reserves earlier sessions' names while it
+retains their mailboxes. It never needs your operating system username.
+
+A worker keeps its name when it reconnects with the same `harness` and
+`hsid`. Give independent workers different IDs. A coordinator can
+[register a group](api.md#register-many-workers) in one request.
+The startup message shows a limited list, with peers in your repository
+first. Run `roster peers` for the full list.
+
+Use `--hint reviewer` to request a
 name when it is free. Use `join --session reviewer --task "Review changes"`
 to require that exact name and reject an active conflict.
 
@@ -63,6 +72,10 @@ letters or digits per word, starting with a letter. The file must be a
 regular file up to 64 KiB. Restart the daemon to reload it. A malformed
 list prevents startup. Move the file out of the profile and start again
 to restore the defaults. Existing sessions keep their names.
+
+Roster uses every available combination before adding numbers. The
+example above supports four pairs. Two lists of 256 words each give
+65,536 pairs. Numbers start at 2 and skip existing usernames.
 
 ## Resource keys
 

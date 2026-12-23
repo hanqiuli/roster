@@ -10,7 +10,7 @@ From a checkout, the examples can import the package by name. For another
 project install it from GitHub.
 
 ```sh
-npm install git+https://github.com/hanqiuli/roster.git#v1.1.0
+npm install git+https://github.com/hanqiuli/roster.git#v1.2.0
 ```
 
 ```js
@@ -57,6 +57,40 @@ Use a stable `harness` and `hsid` pair to resume a real conversation.
 Send `session` and the same `hsid` on later operations to reject stale
 references. Different conversations need different IDs. In an editor,
 keep the session alive across saves and leave on shutdown.
+
+## Register many workers
+
+A coordinator can register up to 10,000 independent workers in a single
+request. Roster saves the group before replying. This creates local session
+records and leaves process creation to your coordinator.
+
+```js
+import { createClient } from "@hanqiuli/roster";
+
+const client = createClient();
+const run = "build-42";
+const hsids = Array.from({ length: 10000 }, (_, i) => run + "/worker-" + i);
+const { workers } = await client.post("/hello/batch", {
+  harness: "runner",
+  team: run,
+  hsids,
+});
+console.log(workers[0].hsid, workers[0].session);
+```
+
+- Pass exactly `harness`, `team`, and `hsids`. Use nonempty strings of up
+  to 128 characters without surrounding whitespace. Worker IDs must be
+  distinct. Keep the JSON body under 1,000,000 bytes. Split larger inputs
+  into smaller requests.
+- The result contains one `{ hsid, session }` pair per worker in input
+  order. Pass each worker its own pair. Repeating the same request resumes
+  the same sessions. Use a new run ID for new work. A worker already
+  assigned to another team produces HTTP 409 before registration begins.
+- New sessions have no process ID. Have each worker send `/beat` before
+  30 minutes of inactivity and `/leave` on completion. Alternatively, use
+  `/hello` with its existing harness and worker ID to attach a process.
+- To test this without adding sessions to your board, run
+  `roster demo --agents 10000`. The demo uses a disposable profile.
 
 ## Guarding an edit
 
@@ -125,6 +159,7 @@ finally:
 | --- | --- |
 | `GET /healthz` | Daemon PID, version and latest event sequence |
 | `POST /hello`, `/join` | Start or resume a session, or explicitly join with a task |
+| `POST /hello/batch` | Register or resume a team of workers in input order |
 | `POST /beat`, `/idle`, `/leave` | Report activity, check for work at turn end, or release a session |
 | `GET /whoami`, `/brief` | Session status or a text summary. Pass `mail=false` to keep mail unread |
 | `GET /peers`, `/board` | Live sessions or full state. The board also accepts `format=md` |

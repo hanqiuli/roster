@@ -5,7 +5,9 @@
 
 Roster helps coding agents on one machine coordinate edits. Check who holds
 a file, reserve a build or GPU, and hand a task to another agent. New
-sessions get usernames like `alex` or `sam`.
+sessions get usernames like `alex` or `sam`. Larger groups use names like
+`alex-park`. The [default name pool](docs/guide.md#usernames) supports
+65,792 distinct usernames before adding numbers.
 
 ## Install the skill
 
@@ -20,8 +22,8 @@ will try to claim the same build, then hand it over. The demo uses a
 disposable board. The [skill](skills/roster/SKILL.md) includes its own
 CLI and daemon. It needs no global package or API key.
 
-[Download the skill](https://github.com/hanqiuli/roster/releases/download/v1.1.0/roster.skill) ·
-[Download ZIP](https://github.com/hanqiuli/roster/releases/download/v1.1.0/roster.zip) ·
+[Download the skill](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.skill) ·
+[Download ZIP](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.zip) ·
 [Install by agent](docs/install.md) · [Automatic edit checks](docs/adapters.md)
 
 The skill runs when your agent uses it. For checks before each supported
@@ -41,13 +43,18 @@ cd roster
 node roster.mjs demo
 ```
 
+To try a large group, run `node roster.mjs demo --agents 10000`.
+It registers 10,000 simulated workers, verifies unique names and tests a
+handoff between the first and last workers. A coordinator can use the
+[batch API](docs/api.md#register-many-workers) to register real workers.
+
 ## Use the CLI
 
 For a `roster` command in your terminal, install the
-[v1.1.0 CLI](https://github.com/hanqiuli/roster/releases/tag/v1.1.0).
+[v1.2.0 CLI](https://github.com/hanqiuli/roster/releases/tag/v1.2.0).
 
 ```sh
-npm install --global https://github.com/hanqiuli/roster/releases/download/v1.1.0/hanqiuli-roster-1.1.0.tgz
+npm install --global https://github.com/hanqiuli/roster/releases/download/v1.2.0/hanqiuli-roster-1.2.0.tgz
 roster demo
 ```
 
@@ -101,7 +108,7 @@ Use a unique name for each concurrent agent.
 | Give an agent the coordination instructions | [Portable agent skill](skills/roster/SKILL.md) |
 
 Use the Node client in a long-running program to reuse the connection. Install
-it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.1.0`.
+it as a dependency with `npm install git+https://github.com/hanqiuli/roster.git#v1.2.0`.
 
 ```js
 import { createClient } from "@hanqiuli/roster";
