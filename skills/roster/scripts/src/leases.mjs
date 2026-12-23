@@ -42,6 +42,7 @@ export function createLeases({
   markClaim,
   commit = save,
   longPoll = (check) => check(true),
+  notifyWaiters = () => {},
   running = () => true,
 }) {
   const waits = (state.waits ??= []);
@@ -370,6 +371,7 @@ export function createLeases({
       if (!autoOnly && queue.leave(waiting)) {
         settleLater();
         commit(true);
+        notifyWaiters();
         return { ok: true, place: "given up" };
       }
       const job = [...index.related(want)].find(([, c]) => ownerOf(c.holder) === who && c.parsed.key === want.key);

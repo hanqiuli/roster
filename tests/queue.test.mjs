@@ -178,3 +178,15 @@ test("cleanup for an old epoch cannot cancel a later place in line", async (t) =
   await box.request("/release", { session: "ben", key, epoch }, 409);
   assert.deepEqual(await line(), [["ben", key, 1]]);
 });
+
+test("giving up a place wakes the waiting request immediately", async (t) => {
+  const { box, claim, release } = await setup(t);
+  await claim("ann", "port:1");
+  await claim("ben", "port:1", { wait: 0 }, 202);
+  const waiting = claim("ben", "port:1", { wait: 2 }, 409);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await release("ben", "port:1");
+  const answer = await Promise.race([waiting, new Promise((resolve) => setTimeout(resolve, 900, null).unref())]);
+  assert.match(answer?.error ?? "still waiting", /given up/);
+  assert.deepEqual((await box.request("/board")).waits, []);
+});

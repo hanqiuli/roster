@@ -44,6 +44,7 @@ const {
   markClaim,
   commit,
   longPoll,
+  notifyWaiters,
   running: () => !closing && !storageFailure,
 });
 const { WAKE_HARNESSES, scheduleWake, wakeSweep, normTmux } = createWake({
