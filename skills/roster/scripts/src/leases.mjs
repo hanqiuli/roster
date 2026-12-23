@@ -556,6 +556,7 @@ export function createLeases({
             "Co-ownership of " + want.display + " granted to " + members.join(", ") + ". Re-read before editing.",
           key: want.key,
         });
+      settleLater();
       save();
       return { ok: true, key: want.key, display: want.display, members };
     },

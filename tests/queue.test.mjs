@@ -157,3 +157,13 @@ test("a wait ending after the last blocker expired returns a grant before the ne
   assert.equal(grant.granted, true);
   assert.deepEqual(await holders(), { "port:1": "second" });
 });
+
+test("sharing a file serves an eligible waiter without an unrelated release", async (t) => {
+  const { box, claim, line, mail } = await setup(t);
+  const key = "file:/work/report";
+  await claim("ann", key);
+  await claim("ben", key, { wait: 0 }, 202);
+  await box.request("/share", { session: "ann", key, with: "ben", user: "edit together" });
+  assert.deepEqual(await line(), []);
+  assert.match((await mail("ben")).at(-1), /Your turn/);
+});
