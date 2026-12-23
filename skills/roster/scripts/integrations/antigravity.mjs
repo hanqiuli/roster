@@ -3,9 +3,17 @@ import { existsSync, readFileSync, openSync, readSync, closeSync, realpathSync }
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/client.mjs";
-import { loadHookState, saveHookState, removeHookState, harnessPid, tmuxInfo } from "../src/hooks.mjs";
-import { isWriteTool } from "../src/resources.mjs";
-import { participant } from "./session.mjs";
+import {
+  addWarnings,
+  clearWarnings,
+  harnessPid,
+  loadHookState,
+  loadWarnings,
+  removeHookState,
+  saveHookState,
+  tmuxInfo,
+} from "../src/hooks.mjs";
+import { needsGuard, participant } from "./session.mjs";
 
 function fallback(event) {
   if (event === "PreToolUse") return { decision: "allow" };
@@ -42,7 +50,7 @@ export async function runAntigravity(payload, client, emit) {
   if (!event || process.env.ROSTER_DISABLE === "1") return emit(fallback(event));
   const { name, args } = payload.toolCall ?? {};
   if (!id) {
-    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(name, args))
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && needsGuard(name, args, cwd, client.dir))
       return emit({ decision: "deny", reason: "Roster cannot guard an edit without a conversation ID." });
     return emit(fallback(event));
   }
@@ -73,22 +81,32 @@ export async function runAntigravity(payload, client, emit) {
     const start = event === "SessionStart";
     const brief = start
       ? await peer.hello({ mode: "start", busy: false, preserveBusy: payload.source === "compact" })
-      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", mail: false, busy: true, tmux });
+      : await peer.post("/beat", {
+          after: state.seq || 0,
+          mode: "turn",
+          mail: false,
+          busy: true,
+          prompt: !payload.invocationNum,
+          tmux,
+        });
     const mail = await peer
-      .get("/mail", { queuedOnly: !start && payload.invocationNum > 1 ? 1 : 0 })
+      .get("/mail", { queuedOnly: !start && payload.invocationNum > 0 ? 1 : 0 })
       .catch(() => ({}));
-    const warnings = state.pendingWarn?.length ? "roster: " + state.pendingWarn.join(" | ") : "";
+    const pending = loadWarnings(client.dir, "agy", id);
+    const warnings = pending.length ? "roster: " + pending.join(" | ") : "";
     const text = [brief.text, warnings, mail.text].filter(Boolean).join("\n");
     await emit(text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});
-    save({ seq: brief.seq, pendingWarn: [] });
+    save({ seq: brief.seq });
+    clearWarnings(client.dir, "agy", id);
     if (mail.text) await peer.ack(mail);
     return;
   }
 
   if (event === "PreToolUse") {
-    const { denial, warnings } = await peer.guard(name, args, cwd);
+    const { denial, warnings, badRules } = await peer.guard(name, args, cwd, { badRules: state.badRules });
+    if (badRules !== undefined) save({ badRules });
     if (denial) return emit({ decision: "deny", reason: "roster: " + denial });
-    if (warnings?.length) save({ pendingWarn: [...(state.pendingWarn ?? []), ...warnings].slice(-8) });
+    if (warnings?.length) addWarnings(client.dir, "agy", id, warnings);
     return emit({ decision: "allow" });
   }
 

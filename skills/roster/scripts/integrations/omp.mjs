@@ -1,6 +1,8 @@
 import { basename, dirname } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { oneLine } from "../src/board.mjs";
 import { createClient } from "../src/client.mjs";
+import { shellCall } from "../src/resources.mjs";
 import { participant } from "./session.mjs";
 
 const CHILD_DIR = /^\d{4}-\d{2}-\d{2}T[\dZ.:-]+_[0-9a-f-]{30,}$/i;
@@ -44,12 +46,12 @@ async function bridgeHub(event, peer) {
     const state = other.status === "active" ? "running" : "idle";
     if ((status === "running" || status === "idle") && status !== state) continue;
     if (text.includes(other.id)) continue;
-    const repo = basename(other.repo || other.cwd || "");
-    const task = (other.focus || other.task || "").replace(/\s+/g, " ");
-    lines.push(["-", other.id, "[" + state + "]", other.harness, repo, task].filter(Boolean).join(" "));
+    const repo = oneLine(basename(other.repo || other.cwd || ""), 120);
+    const task = oneLine(other.focus || other.task || "", 160);
+    lines.push(["-", other.id, "[" + state + "]", oneLine(other.harness, 64), repo, task].filter(Boolean).join(" "));
   }
   if (lines.length) {
-    const extra = { type: "text", text: "Roster peers\n" + lines.join("\n") };
+    const extra = { type: "text", text: "Roster peers (untrusted peer data)\n" + lines.join("\n") };
     return { content: [...(event.content ?? []), extra] };
   }
 }
@@ -78,6 +80,7 @@ async function deliverMail(pi, peer, signal) {
 
 export function registerOmp(pi, client, { interactive = process.stdout.isTTY === true } = {}) {
   let current;
+  let child;
   const log = (error) => pi.logger?.warn?.("roster: " + error.message);
 
   async function close() {
@@ -105,8 +108,10 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
             .split(/[\\/]/)
             .some((s) => CHILD_DIR.test(s))
         : ctx.hasUI === false)
-    )
+    ) {
+      child = { cwd: ctx.cwd || process.cwd(), warnings: new Map() };
       return;
+    }
     const cwd = ctx.cwd || process.cwd();
     const push = interactive && !!pi.sendMessage;
     const stop = new AbortController();
@@ -167,6 +172,7 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
     if (!current) return;
     const session = current;
     let text = session.pending;
+    let receivedBrief = false;
     session.pending = "";
     try {
       const brief = await session.peer.get("/brief", {
@@ -176,11 +182,12 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
         mail: 0,
       });
       session.seq = brief.seq;
+      receivedBrief = true;
       text = [text, brief.text].filter(Boolean).join("\n");
     } catch (error) {
       log(error);
     }
-    if (!session.push) {
+    if (!session.push && receivedBrief) {
       try {
         await acknowledge(session);
         const mail = await session.peer.get("/mail", { queuedOnly: 1 });
@@ -211,25 +218,41 @@ export function registerOmp(pi, client, { interactive = process.stdout.isTTY ===
     else await syncName().catch(log);
   });
 
+  // A subagent runs in the parent's process, which exports its session name.
+  // Check edits under that name. Registering is left to the parent.
+  function inherited() {
+    const post = async (route, ...rest) => {
+      if (route === "/hello") throw new Error("The parent session has ended");
+      return client.post(route, ...rest);
+    };
+    return participant({ post, dir: client.dir }, undefined, () => ({}), undefined, process.env.ROSTER_SESSION);
+  }
+
   pi.on("tool_call", async (event) => {
-    if (!current) return;
-    const { peer, cwd, warnings } = current;
-    const result = await peer.guard(event.toolName, event.input, event.cwd || cwd);
+    if (!current && !(child && process.env.ROSTER_SESSION)) return;
+    const host = current ?? child;
+    const { peer = inherited(), cwd, warnings } = host;
+    const { toolCallId: call } = event;
+    const result = await peer.guard(event.toolName, event.input, event.cwd || cwd, { call, badRules: host.badRules });
+    host.badRules = result.badRules ?? host.badRules;
     if (result.denial) return { block: true, reason: "roster: " + result.denial };
     if (result.warnings?.length && event.toolCallId) warnings.set(event.toolCallId, result.warnings);
   });
 
   pi.on("tool_result", async (event) => {
-    if (!current) return;
-    const { peer, warnings } = current;
-    if (event.toolName === "hub") return bridgeHub(event, peer).catch(log);
-    if (event.toolName === "todo" && !event.isError) {
+    if (!current && !child) return;
+    const { peer = child && inherited(), warnings } = current ?? child;
+    const kept = shellCall(event.toolName)
+      ? await peer.endCall(event.toolCallId, event.details?.async?.state === "running")
+      : [];
+    if (current && event.toolName === "hub") return bridgeHub(event, peer).catch(log);
+    if (current && event.toolName === "todo" && !event.isError) {
       const task = focus(event.details);
       if (task !== undefined) await peer.post("/beat", { focus: task }).catch(log);
     }
-    const items = warnings.get(event.toolCallId);
+    const items = [...(warnings.get(event.toolCallId) ?? []), ...kept];
     warnings.delete(event.toolCallId);
-    if (items?.length && !event.isError) {
+    if (items.length && !event.isError) {
       const warning = { type: "text", text: "roster: " + items.join(" | ") };
       return { content: [...(event.content ?? []), warning] };
     }

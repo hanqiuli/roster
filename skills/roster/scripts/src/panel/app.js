@@ -1,16 +1,20 @@
 const $ = (selector) => document.querySelector(selector);
 const nav = document.querySelectorAll("nav button");
-let key = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
-try {
-  if (key) sessionStorage.setItem("board-key", key);
-  else key = sessionStorage.getItem("board-key");
-} catch {
-  // With browser storage disabled the link works until the page is reloaded.
+let key;
+function readKey() {
+  key = location.hash.slice(1) || key;
+  history.replaceState(null, "", location.pathname);
+  try {
+    if (key) sessionStorage.setItem("board-key", key);
+    else key = sessionStorage.getItem("board-key");
+  } catch {
+    // With browser storage disabled the link works until the page is reloaded.
+  }
 }
+readKey();
 const fields = {
   sessions: ["id", "harness", "task", "focus", "team", "repo"],
-  claims: ["display", "holder", "mode"],
+  claims: ["display", "holder", "mode", "keys", "who"],
   dispatches: ["id", "from", "to", "title", "status"],
   forums: ["channel", "latestTitle", "latestAuthor"],
 };
@@ -97,11 +101,18 @@ function row(item, counts) {
       work,
       status(item.status, item.lastBeat),
     );
+  } else if (item.keys) {
+    el.classList.add("resource");
+    el.append(
+      pair(node("code", item.keys.join(", ")), "Waiting for " + (item.behind.join(", ") || "its turn")),
+      identity(item.who),
+      pair("Number " + item.place + " in line", ago(item.since)),
+    );
   } else if (view === "claims") {
     el.classList.add("resource");
     el.append(
       pair(node("code", item.display), item.auto ? "Automatic" : "Explicit"),
-      identity(item.holder),
+      identity(item.holder, item.owner && "Job of " + item.owner),
       pair(item.mode === "s" ? "Shared" : "Exclusive", ago(item.since)),
     );
   } else if (view === "dispatches") {
@@ -120,12 +131,26 @@ function row(item, counts) {
   return el;
 }
 
+// Unchanged items stay in the page, so a refresh keeps keyboard focus and selected text.
+function update(list, items) {
+  items.forEach((item, i) => {
+    const old = list.children[i];
+    if (!old) return list.append(item);
+    if (old.isEqualNode(item)) return;
+    const focused = old.contains(document.activeElement);
+    old.replaceWith(item);
+    if (focused) item.querySelector("button")?.focus();
+  });
+  while (list.children.length > items.length) list.lastChild.remove();
+}
+
 function render() {
   if (!data) return;
   const filter = $("input").value.trim().toLowerCase();
-  const items = data[view].filter((item) =>
+  const all = view === "claims" ? [...data.claims, ...(data.waits ?? [])] : data[view];
+  const items = all.filter((item) =>
     selectedHolder
-      ? item.holder === selectedHolder
+      ? (item.holder ?? item.who) === selectedHolder
       : !filter ||
         fields[view].some((k) =>
           String(item[k] ?? "")
@@ -133,18 +158,19 @@ function render() {
             .includes(filter),
         ),
   );
-  $("#count").textContent = items.length;
+  const total = view === "dispatches" ? data.dispatchTotal : 0;
+  $("#count").textContent = total > all.length ? items.length + " of " + total : items.length;
   const counts = new Map();
   if (view === "sessions") for (const c of data.claims) counts.set(c.holder, (counts.get(c.holder) || 0) + 1);
-  const rows = $("#rows");
-  rows.replaceChildren(...items.slice(0, limit).map((item) => row(item, counts)));
+  const rows = items.slice(0, limit).map((item) => row(item, counts));
   $("#more").hidden = items.length <= limit;
   if (!items.length) {
     const [message, example] = filter ? ["No matches. Try a different filter."] : empty[view];
     const notice = node("p", message, "empty");
     if (example) notice.append(node("code", example));
-    rows.append(notice);
+    rows.push(notice);
   }
+  update($("#rows"), rows);
   const events = data.recent.slice(-8).reverse();
   $("#events").replaceChildren(
     ...events.map((ev) => {
@@ -222,5 +248,9 @@ $("#pause").onclick = () => {
   else refresh();
 };
 document.addEventListener("visibilitychange", refresh);
+addEventListener("hashchange", () => {
+  readKey();
+  refresh();
+});
 refresh();
 setInterval(refresh, 3000);

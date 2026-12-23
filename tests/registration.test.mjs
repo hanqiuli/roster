@@ -69,6 +69,22 @@ test("10000 workers keep their names after a crash and only the holder can relea
   assert.equal(full.peers.length, 9999);
 });
 
+test("batch capacity counts restored sessions and reuses departed slots", async (t) => {
+  const s = sandbox(undefined, { ROSTER_MAX_SESSIONS: "2" });
+  t.after(() => s.close());
+  await s.start();
+  const batch = (hsids, status) => s.request("/hello/batch", { harness: "pool", team: "one", hsids }, status);
+  const { workers: [first] } = await batch(["first"]);
+  await s.stop();
+  await s.start();
+  await batch(["second", "third"], 429);
+  assert.equal((await batch(["first", "second"])).workers[0].session, first.session);
+  await s.request("/leave", first);
+  await batch(["third"]);
+  await batch(["fourth"], 429);
+  assert.deepEqual((await s.request("/peers")).sessions.map((s) => s.hsid).sort(), ["second", "third"]);
+});
+
 test("batch validation rejects every bad row before registration", async (t) => {
   const s = await profile(t);
   const base = { harness: "pool", team: "one" };

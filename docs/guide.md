@@ -26,10 +26,15 @@ claims. `hello` without a name generates one. Sending the same harness
 name and stable conversation ID (`--hsid`) to `hello` resumes the session.
 Use a different ID per conversation. Names accept letters, digits, dots,
 hyphens, and underscores, up to 128 characters.
+Names such as `constructor` and `prototype` are [reserved](../skills/roster/scripts/src/validate.mjs).
+The name `roster` belongs to the daemon.
+There is no per-session secret. Anyone with the profile token can act
+as any session.
 
 `hello` normally tracks its parent process. Pass `--pid` for a long-lived
 process, or `--manual` if a wrapper exits after launch. On Unix, the
-daemon checks both the process ID and its start time with `ps`. On Windows,
+daemon checks both the process ID and its start time with `ps`. If the list
+omits a process, Roster checks the ID again with signal zero. On Windows,
 it checks the process ID only. For manual sessions, run `beat` regularly.
 An idle session retains its claims. A session that leaves, loses its
 process, or misses its manual timeout gives them up.
@@ -90,16 +95,21 @@ independently. `task:build` covers `task:build/tests` and leaves
 | Host | `pod:worker` | Jobs and GPUs on that host. Alias of `host:worker` |
 | GPU | `gpu:worker:0` | Only GPU 0. Equivalent to `host://worker/gpu/0` |
 | Job | `job:worker:build` | A named job. `screen:` and `tmux:` use the same namespace |
+| Port | `port:3000` | A port on this machine |
 | Object prefix | `s3://bucket/data/test` | A slash-delimited prefix. `gs://` and `r2://` are separate |
 | Custom resource | `lab:floor-2/camera-3` | Any new scheme works without code changes |
 | Task | `task:parser/error` | A bare `parser/error` also means this task |
 
-Use absolute paths. On Windows, `file:C:/project/main.ts` and UNC paths
-are supported. Windows drive and UNC paths are lowercased. Paths are
+Use absolute paths. On Windows, `file:C:/project/main.ts`, a bare
+`C:\project\main.ts` and Git Bash's `/c/project/main.ts` identify the same file.
+Roster maps `/tmp` to the Windows temporary directory. It compares drive and
+UNC paths without regard to case and shows native paths on the board. Paths are
 normalized lexically, without following symlinks or resolving hard links.
 Use one spelling for aliases and mounts, including on case-insensitive Macs.
 Resource keys label work. Roster makes no connections to the named hosts or
-cloud services.
+cloud services. `localhost` and this machine's own name are the same host.
+Agents with hooks are also [refused commands](adapters.md#what-is-checked-in-a-shell-command)
+that would write to or occupy something a peer holds.
 
 ```sh
 roster claim --session writer --key task:parser --mode s
@@ -114,6 +124,8 @@ roster release --session writer --key task:parser
 - A shared claim (`s`) allows other shared claims on the same key and
   independent work on its children. Exclusive access to that exact key
   still conflicts.
+- Repeat `--key` to claim several resources together. You get all of them
+  or none.
 - `touch` records activity and returns warnings. It grants no ownership.
 - `--ttl` is in minutes. An explicit claim without a time limit lasts
   until released or its session ends. Repeating a claim renews the same
@@ -123,9 +135,83 @@ roster release --session writer --key task:parser
 - For an edit spanning multiple files use [`POST /guard`](api.md#guarding-an-edit).
   All file checks run before any of the files are granted.
 
+### Waiting in line
+
+Add `--wait` to stand in line. On a conflict with a holder, Roster prints
+the command to wait. Waiting claims the key. Retry the original command
+yourself once you have it.
+
+```sh
+roster claim --session tests --key port:3000 --key db:local --wait
+roster claim --session tests --key port:3000 --wait 20
+roster release --session tests --key port:3000 --key db:local
+```
+
+- The command returns when all keys are yours. Without a number it waits
+  100 seconds. Then it exits with code 75 and prints your number in line.
+- Your place survives a daemon restart. When the keys are free and the
+  profile has room for all of them, Roster claims them for you and sends
+  you mail. `--wait 0` takes a place and returns at once.
+- Earlier overlapping requests usually go first. A session can go ahead
+  of a waiter that depends on it. Otherwise each could keep the other
+  waiting. See the [queue logic](../skills/roster/scripts/src/queue.mjs).
+- `release` gives up a place. A session that ends loses its places.
+- A wait that could never end is refused with the names in the circle, for
+  example when you hold what the owner is waiting for. Such a check sees only
+  claims and places in this profile.
+- A claim granted by mail is yours. Time limits still apply.
+  Release it if you no longer need it.
+- An expired claim is noticed at the next sweep, up to 15 seconds later.
+
+### A claim that follows a job
+
+`roster run` ties a claim to a local command. Use it when the job might
+outlive the session that starts it.
+
+```sh
+roster run --key gpu:localhost:0 --note "train v2" -- python train.py --lr 3e-4
+nohup roster run --key port:3000 --wait -- npm run dev > dev.log 2>&1 &
+```
+
+- The command inherits the terminal streams. On normal exit, Roster
+  returns its exit code and records how it ended, such as `exit 0 after 3h 12m`.
+  Hangup handling depends on the launcher. Test it in your shell before
+  relying on `nohup`.
+- The job is a session of its own, named after the command. The board and every refusal show the
+  job and the session that started it.
+- The claim does not depend on the agent or on `roster run` itself. If either is
+  killed, the claim stays until the command has ended. Without
+  `roster run` the daemon notices the end at its next sweep, up to 15
+  seconds later, and the exit code is unknown.
+- If a peer holds a key, the command does not start and the exit code is 75.
+  `--wait` stands in line without a limit, `--wait 60` for a minute. A job
+  that gives up or is stopped loses its place.
+- The session that started a job is not refused by the job's claims. It
+  gets a warning, and can end them early with `roster release`. Two jobs of
+  one session do refuse each other.
+- The claim covers the command you name. If that command starts something in the
+  background and exits, the claim ends too.
+- The job's title on the board is the first words of the command, up to an
+  option or an assignment. `--note` replaces it in refusals. Keep secrets out of both.
+- On Windows the command must be a real executable, such as `node.exe`.
+  Signals are not passed on there.
+
+A job on another machine ends for `roster run` when `ssh` ends. If the job
+outlives its connection, hold the claim with a local command that waits for the
+remote process.
+
+```sh
+nohup roster run --key gpu:box:0 --note "train v2, pid 4321 on box" -- \
+  sh -c "until ssh box '! kill -0 4321 2>/dev/null'; do sleep 30; done" > /dev/null 2>&1 &
+```
+
+A failed connection counts as still running, so the claim is never dropped by
+a network error.
+
 When a user explicitly requests that two agents edit the **same** files,
 `share` records that instruction and allows both members to hold claims
-inside the selected path. Both must re-read before writing. `unshare` drops
+inside the selected path. Either member can create the share without
+the other's approval. Both must re-read before writing. `unshare` drops
 the caller's claims in that scope. Use a real instruction in place of the
 example quote.
 
@@ -133,6 +219,59 @@ example quote.
 roster share --session writer --key "file:$PWD/src" --with tests --user "Both agents may edit src together"
 roster unshare --session writer --key "file:$PWD/src"
 ```
+
+## Rules for commands
+
+A rule names a command and the resource it needs. Agents with
+[hooks](adapters.md) then hold that resource while the command runs, and
+are refused while a peer holds it. Nobody has to remember a claim. Put
+rules for a project in `.roster.json` at the repository root, and your own
+in `rules.json` in the profile directory. A project rule can claim a shared
+resource and block work in another repository on the same profile.
+
+```json
+{
+  "rules": [
+    { "run": "npm run e2e", "needs": "port:3000" },
+    { "run": "prisma migrate *", "needs": "db:local" },
+    { "run": "xcodebuild *", "needs": "build:xcode" },
+    { "run": "ssh gpu-box *", "needs": "pod:gpu-box" }
+  ]
+}
+```
+
+- `run` is compared word by word with each simple command in the text, after
+  `cd`, `env`, `sudo`, `timeout`, `npx` and similar. A `*` stands for one word, or
+  at the end for any number of words. `npm run e2e -- --headed` needs its own
+  rule or a final `*`. Commands sent over `ssh` to another machine match
+  only a rule about `ssh` itself.
+- `needs` takes a non-file key of up to 200 characters. Use ASCII letters,
+  digits or `_ @ % + = : , . / -` without spaces. See the
+  [rule parser](../skills/roster/scripts/src/rules.mjs).
+- The hold ends when the host reports the end of the command. If that report
+  never comes, it ends at the session's next prompt, stop or exit. A hold of a
+  Claude Code or Codex subagent outlasts prompts and stops of the main thread,
+  for at most 45 minutes. A claim
+  made with `roster claim` is left alone. An existing timed claim can
+  expire during the call. Hooks from version 1.2.0 or older
+  do not report every end. Run `roster config` again and merge the result.
+- Codex does not report the end of a command that it leaves running in a
+  terminal session. That hold ends at the next prompt or exit, even if the
+  command still runs.
+- A command sent to the background keeps its claim. The agent is told the
+  command that releases it.
+- The file cannot run commands or name file keys.
+  It holds up to 100 rules in 64 KiB. A file with a mistake
+  is ignored as a whole and reported to each session once.
+
+```sh
+roster rules
+roster rules check -- npm run e2e
+```
+
+The first command lists the rules in force in the current directory and their files.
+The second previews checks against the current board. It claims nothing
+and does not simulate every dependency in the queue.
 
 ## Dispatch and mail
 
@@ -160,7 +299,8 @@ roster dispatches --session writer
 Use `done --failed` with a reason for a failure. A terminal result is final.
 To fetch one complete request, use `roster dispatches --session tests --id d00001 --json`.
 To forward a request, increase `--hop` by one. The daemon rejects requests
-above the hop limit. A reported origin or hop count is supplied by the sender.
+above the hop limit. A hop count and `--provenance user` are supplied by the
+sender. The recipient is told that nobody has verified the latter.
 
 `mail` returns up to 12 unread messages and 6 pending dispatches. Run
 `ack --session tests --seq N` with the last **processed message's** sequence
@@ -212,7 +352,7 @@ with mode `0700`. Avoid network mounts and synced directories.
 | `ROSTER_SESSION` | Default session for existing-session CLI commands |
 | `ROSTER_TEAM` | Team label and default CLI forum |
 | `ROSTER_DISABLE=1` | Skip adapter participation |
-| `ROSTER_STRICT=1` | Deny recognized file edits if a guard check is unavailable |
+| `ROSTER_STRICT=1` | Deny recognized edits, shell writes and commands with a rule if a guard check is unavailable |
 | `ROSTER_CONTEXT_FILE` | Optional local text injected by Claude Code and Codex hooks |
 
 Restart the daemon after changing the following settings. All times in this
@@ -227,8 +367,14 @@ table are milliseconds. Numeric settings accept positive integers.
 | `ROSTER_SWEEP_MS` | 15000 | Liveness and expiry checks, minimum 50 |
 | `ROSTER_SAVE_MS` | 250 | Delay for batched state snapshots |
 | `ROSTER_MAX_EVENTS` | 500 | Recent event window |
-| `ROSTER_MAX_INBOX` | 200 | Target inbox length. Up to twice this many unread entries can remain |
-| `ROSTER_MAX_DISPATCHES` | 300 | History target. Unfinished work is kept |
+| `ROSTER_MAX_INBOX` | 200 | Target inbox length. A peer with twice this many unread letters is full, and `post` fails |
+| `ROSTER_MAX_DISPATCHES` | 300 | History target. New tasks stop at twice this many open tasks |
+| `ROSTER_MAX_SESSIONS` | 20000 | Session records in the profile |
+| `ROSTER_MAX_CLAIMS` | 20000 | Active claims across all sessions |
+| `ROSTER_MAX_TOUCHES` | 4000 | Resources in the activity history. The least recently used one is forgotten first |
+| `ROSTER_MAX_SHARES` | 500 | File sharing grants |
+| `ROSTER_MAX_FORUMS` | 256 | Forum channels |
+| `ROSTER_MAX_SSE` | 64 | Open event streams |
 | `ROSTER_MAX_HOP` | 2 | Highest accepted dispatch hop, at most 32 |
 | `ROSTER_POST_BUDGET` | 40 | Posting budget per session per minute |
 | `ROSTER_OMP_SESSIONS` | Unset | Directory for optional passive omp discovery |

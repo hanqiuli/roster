@@ -21,6 +21,7 @@ export interface Session {
   task: string;
   focus: string;
   busy: boolean;
+  owner?: string;
   joined: number;
   lastBeat: number;
 }
@@ -29,12 +30,23 @@ export interface Claim {
   key: string;
   display: string;
   holder: string;
+  owner?: string;
   epoch: number;
   mode: "x" | "s";
   auto: boolean;
   note: string;
   since: number;
   ttlMs: number | null;
+}
+
+export interface Place {
+  who: string;
+  keys: string[];
+  mode: "x" | "s";
+  note: string;
+  since: number;
+  place: number;
+  behind: string[];
 }
 
 export interface Dispatch {
@@ -95,8 +107,10 @@ export interface Board {
   passive: unknown[];
   claims: Claim[];
   touches: { key: string; by: string[] }[];
+  waits: Place[];
   shares: { key: string; members: string[]; user: string; by: string; since: number }[];
   dispatches: Dispatch[];
+  dispatchTotal: number;
   forums: ForumSummary[];
   decisions: RosterEvent[];
   handoffs: RosterEvent[];
@@ -108,6 +122,9 @@ export interface RosterErrorData {
   error?: string;
   advice?: string;
   granted?: false;
+  waiting?: string[];
+  circle?: string[];
+  wait?: string;
   conflicts?: Pick<Claim, "key" | "display" | "holder" | "note" | "mode" | "since">[];
   warn?: string[];
 }
@@ -124,6 +141,7 @@ type Mode = { mode?: "quiet" | "turn" | "start"; terse?: boolean; after?: number
 type Hello = Mode &
   Partial<Actor> & {
     harness?: string;
+    owner?: string;
     manual?: boolean;
     pid?: number;
     hint?: string;
@@ -135,7 +153,9 @@ type Hello = Mode &
     sfile?: string;
     tmux?: { socket: string; pane: string };
   };
-type Grant = { granted: true; key: string; display: string; epoch: number; renewed: boolean };
+type Grant = { granted: true; key: string; display: string; epoch: number; renewed: boolean; advice?: string };
+type InLine = Omit<RosterErrorData, "granted"> & { granted: false; place: number; reason: string; advice: string; wait: string };
+type Ask = { note?: string; mode?: Claim["mode"]; ttlMs?: number; quiet?: boolean };
 type Mail = { messages: RosterEvent[]; dispatches: Dispatch[]; seq: number; text: string };
 type Message = {
   body: string;
@@ -163,7 +183,7 @@ export interface GetRoutes {
     Pick<Session, "id" | "harness" | "status" | "task" | "focus"> & { claims: string[]; peers: string[] },
   ];
   "/brief": [Actor & Mode, Brief];
-  "/mail": [Actor & { wait?: number; queuedOnly?: boolean }, Mail];
+  "/mail": [Actor & { wait?: number; queuedOnly?: boolean; once?: 0 | 1 }, Mail];
   "/inbox": [Actor & Position, Pick<Mail, "messages" | "seq"> & { hasMore: boolean }];
   "/events": [Position & { topic?: string }, { events: RosterEvent[]; seq: number }];
   "/dispatches": [
@@ -185,19 +205,35 @@ export interface PostRoutes {
     { workers: { hsid: string; session: string }[] },
   ];
   "/join": [Hello & { task: string; focus?: string; rejoin?: boolean }, Brief & { session: string }];
-  "/beat": [Actor & Mode & { pid?: number; focus?: string; task?: string; busy?: boolean }, Brief & OK];
+  "/beat": [Actor & Mode & { prompt?: boolean; pid?: number; focus?: string; task?: string; busy?: boolean }, Brief & OK];
   "/idle": [Actor & { checkMail?: boolean }, OK & Omit<Mail, "text"> & { text?: string; busy: boolean }];
-  "/claim": [Actor & { key: string; note?: string; mode?: Claim["mode"]; ttlMs?: number; quiet?: boolean }, Grant];
-  "/guard": [Actor & { files?: string[]; keys?: string[] }, { granted: true; warn: string[]; claims: Grant[] }];
+  "/claim": [
+    Actor & Ask & ({ key: string } | { keys: string[] }) & { wait?: number },
+    Grant | { granted: true; claims: Grant[] } | InLine,
+  ];
+  "/guard": [
+    Actor & {
+      files?: string[];
+      keys?: string[];
+      check?: string[];
+      trees?: string[];
+      hold?: string[];
+      background?: string[];
+      call?: string;
+      note?: string;
+    },
+    { granted: true; warn: string[]; claims: Grant[]; commandChecks?: true },
+  ];
   "/touch": [Actor & ({ keys: string[] } | { key: string }), OK & { warn: string[] }];
   "/release": [
     Actor &
       (
         | { key: string; epoch?: number; note?: string; autoOnly?: boolean }
-        | { keys: string[]; autoOnly: true }
+        | { keys: string[]; autoOnly?: true; note?: string }
+        | { call: string; keep?: boolean }
         | { allAuto: true }
       ),
-    OK & { released?: string[]; skipped?: string },
+    OK & { released?: string[]; skipped?: string; place?: string; warn?: string[] },
   ];
   "/share": [
     Actor & { key: string; with: string; user: string },

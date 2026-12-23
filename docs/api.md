@@ -7,10 +7,10 @@ authentication. Any program with local HTTP access can also speak the
 ## Node
 
 From a checkout, the examples can import the package by name. For another
-project install it from GitHub.
+project, install it from GitHub once the 1.3.0 tag is available.
 
 ```sh
-npm install git+https://github.com/hanqiuli/roster.git#v1.2.0
+npm install git+https://github.com/hanqiuli/roster.git#v1.3.0
 ```
 
 ```js
@@ -51,7 +51,10 @@ The default deadline expands for a long poll.
 Responses are parsed JSON except for `get("/board", { format: "md" })`.
 [TypeScript definitions](../skills/roster/scripts/src/client.d.mts) list input fields and response
 shapes for each route. The CLI prints structured errors and exits with code
-1 for a denied operation, or 2 for invalid CLI usage.
+1 for a denied claim or 2 for invalid CLI usage. A `claim --wait` that
+times out exits with code 75 and keeps its place. A `run` that cannot
+get its keys can also exit with 75. A command that starts can return
+that same code itself.
 
 Use a stable `harness` and `hsid` pair to resume a real conversation.
 Send `session` and the same `hsid` on later operations to reject stale
@@ -97,6 +100,14 @@ console.log(workers[0].hsid, workers[0].session);
 A guard checks all file paths in one operation. An overlap returns HTTP 409
 and leaves no partial grants. `keys` record advisory activity for other
 resources. Reserve them separately with `/claim` when you need exclusion.
+`check` lists resources a command would change: the request is denied if a
+peer holds one, and nothing is claimed for them. `trees` lists checkouts a
+command rewrites as a whole, such as a hard reset. It only adds a warning.
+`hold` claims keys for the length of one tool call. Send the same `call` ID to
+`/release` when it ends. `/idle`, `/leave` and `/beat` with `prompt: true` end
+every such hold, except for calls of a subagent. Start their ID with `sub:`.
+Such a hold expires like an edit claim if its end is never reported.
+`background` claims keys until they are released.
 
 ```js
 import { toolResources } from "@hanqiuli/roster/resources";
@@ -116,12 +127,35 @@ async function guardedEdit(client, session, patch, apply) {
 }
 ```
 
-Pass at most 256 files or 256 advisory keys per request. Supply file keys
+Pass at most 256 entries in each list. Supply file keys
 such as `file:/project/src/main.js`. `autoOnly` leaves explicit claims
 in place. Renewing a grant keeps its epoch. Serialize overlapping edits
 within one session, or give independent workers their own sessions.
 The [adapter guide](adapters.md) describes which tool arguments can be
 inferred. Supply arrays directly when your host knows the paths.
+
+## Jobs
+
+`roster run` registers its command with `/hello` as harness `job`, with the
+command's `pid` and the starting session as `owner`. Claims of an owner and its
+job do not conflict. `/board` shows the `owner` on sessions and claims. A
+`note` sent with `/leave` becomes the reason of the released claims.
+
+## Waiting for a claim
+
+`POST /claim` takes one `key`, or several as `keys` that are granted
+together. Without `wait` an overlap returns HTTP 409 with `conflicts`,
+`advice` and in `wait` the command that stands in line. With `wait` in
+seconds, at most 55 per request, the session joins the line and the reply
+comes when it is served.
+
+If the time runs out the reply is HTTP 202 with `granted: false` and
+`place`, the number in line. The place is kept. Send the same request
+again to keep listening. If nobody is listening when the claim is granted,
+the session gets mail of kind `granted`. HTTP 409 with `circle` lists the
+sessions of a wait that would never end. `/release` gives up a place if the
+session does not hold the key. `/board` lists the line under `waits`. One
+session can hold 32 places, and a profile 1,000.
 
 ## HTTP from another language
 
@@ -163,7 +197,7 @@ finally:
 | `POST /beat`, `/idle`, `/leave` | Report activity, check for work at turn end, or release a session |
 | `GET /whoami`, `/brief` | Session status or a text summary. Pass `mail=false` to keep mail unread |
 | `GET /peers`, `/board` | Live sessions or full state. The board also accepts `format=md` |
-| `POST /claim`, `/release` | Acquire or release a key. `mode` is `x` or `s` and `ttlMs` is in milliseconds |
+| `POST /claim`, `/release` | Acquire or release a key, or end the holds of a tool call with `call`. `mode` is `x` or `s` and `ttlMs` is in milliseconds |
 | `POST /guard`, `/touch` | Guard a multi-file edit or observe resource use |
 | `POST /share`, `/unshare` | Record or leave an explicitly authorized file-sharing arrangement |
 | `POST /post` | Direct or broadcast message. Use `kind` for decisions and handoffs |
@@ -195,7 +229,9 @@ Transient activity and quiet grants need a fresh board to see every change.
 Process `/mail` before sending `/ack`. Pass the last processed message's
 `seq` and the array of handled `dispatchIds`. The top-level sequence can
 advance beyond the items in a batch. A lost acknowledgment may lead to
-redelivery. Deduplicate work by dispatch ID.
+redelivery. Deduplicate work by dispatch ID. If several processes can ask for one
+session at once, add `once=1`. The first gets the mail. The others get an
+empty reply until it sends `/ack`, for at most 10 seconds.
 
 ### Errors and retries
 
@@ -205,7 +241,7 @@ redelivery. Deduplicate work by dispatch ID.
 | 401 or 403 | Refresh discovery after restart or check the host, origin and actor |
 | 404 | Check the route and identifiers. Re-register a departed session if appropriate |
 | 409 | Inspect `conflicts`, the session name, or the supplied epoch |
-| 429 | Batch posts or wait for the next rate window |
+| 429 | Read `error`. It names the limit and what frees room. For posts, wait for the next rate window |
 | 500 or 503 | Treat writes as uncertain. Inspect the profile log and storage before continuing |
 
 The client retries discovery for a refused connection or a token rejected

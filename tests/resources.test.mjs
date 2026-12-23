@@ -92,7 +92,8 @@ test("shell hints link jobs to their own SSH host and omit URL query strings", (
     ["run_command", { CommandLine: command }],
     ["shell", { command: ["sh", "-c", command] }],
   ]) {
-    assert.deepEqual(toolResources(tool, input, cwd), { files: [], keys });
+    const found = toolResources(tool, input, cwd);
+    assert.deepEqual({ files: found.files, keys: found.keys }, { files: [], keys });
   }
   assert.deepEqual(toolResources("read", { command }, cwd), { files: [], keys: [] });
   assert.deepEqual(resourcesInCommand("ssh -l user -p 2222 node 'tmux attach -t main:3'"), [

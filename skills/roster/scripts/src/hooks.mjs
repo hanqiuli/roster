@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { participant } from "../integrations/session.mjs";
+import { needsGuard, participant } from "../integrations/session.mjs";
 import { createClient } from "./client.mjs";
 import { privateDir } from "./config.mjs";
-import { isWriteTool } from "./resources.mjs";
+import { shellCall } from "./resources.mjs";
 
 function hookPath(dir, harness, sid) {
   const name = createHash("sha256")
@@ -33,7 +33,30 @@ export function saveHookState(dir, harness, sid, patch) {
   renameSync(tmp, file);
 }
 
+// Parallel tool hooks share one session, so each appends a line instead of rewriting the state.
+export function addWarnings(dir, harness, sid, warnings) {
+  const file = hookPath(dir, harness, sid) + ".warn";
+  const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  if (size >= 32_768) return;
+  const lines = warnings.map((warning) => JSON.stringify(warning) + "\n").join("");
+  appendFileSync(file, lines, { mode: 0o600 });
+}
+
+export function loadWarnings(dir, harness, sid) {
+  try {
+    const lines = readFileSync(hookPath(dir, harness, sid) + ".warn", "utf8").trim().split("\n");
+    return lines.slice(-8).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+export function clearWarnings(dir, harness, sid) {
+  rmSync(hookPath(dir, harness, sid) + ".warn", { force: true });
+}
+
 export function removeHookState(dir, harness, sid) {
+  clearWarnings(dir, harness, sid);
   try {
     unlinkSync(hookPath(dir, harness, sid));
   } catch (error) {
@@ -96,15 +119,16 @@ export async function runHook(harness, p, client = createClient(), emit = print)
   }
   const event = p.hook_event_name;
   const sid = p.session_id || p.agent_id;
-  if (
-    !event ||
-    (p.agent_id && p.session_id && p.agent_id !== p.session_id) ||
-    p.is_subagent ||
-    p.parent_session_id
-  )
-    return;
+  // Hosts report a subagent under its parent's session ID. Check its tools for the
+  // parent, and leave mail, briefs and turn state to the main thread.
+  const child = !!(p.agent_id && p.session_id && p.agent_id !== p.session_id);
+  const after = event === "PostToolUse" || event === "PostToolUseFailure";
+  // A subagent can work on after the main thread stops. The mark keeps its holds apart.
+  const callId = child && p.tool_use_id ? "sub:" + p.tool_use_id : p.tool_use_id;
+  if (!event || (child && event !== "PreToolUse" && !after) || p.is_subagent || p.parent_session_id) return;
+  const cwd = p.cwd || process.cwd();
   if (!sid) {
-    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && isWriteTool(p.tool_name, p.tool_input)) {
+    if (event === "PreToolUse" && process.env.ROSTER_STRICT === "1" && needsGuard(p.tool_name, p.tool_input, cwd, client.dir)) {
       await emit({
         hookSpecificOutput: {
           hookEventName: event,
@@ -115,7 +139,6 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     return;
   }
-  const cwd = p.cwd || process.cwd();
   const state = loadHookState(client.dir, harness, sid);
   const save = (patch) => saveHookState(client.dir, harness, sid, patch);
   const tmux = tmuxInfo();
@@ -150,13 +173,15 @@ export async function runHook(harness, p, client = createClient(), emit = print)
     }
     return;
   }
+  const sinceTimeout = Date.now() - (state.frozen ?? 0);
+  const frozen = sinceTimeout >= 0 && sinceTimeout < 30_000;
   const result = { hookEventName: event };
   const context = [];
   const start = event === "SessionStart";
   if (start || event === "UserPromptSubmit") {
     const brief = start
       ? await peer.hello({ mode: "start", busy: false, preserveBusy: p.source === "compact" })
-      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", busy: true, tmux, mail: false });
+      : await peer.post("/beat", { after: state.seq || 0, mode: "turn", busy: true, prompt: true, tmux, mail: false });
     save({ seq: brief.seq });
     if (brief.text) context.push(brief.text);
     const extra = extraContext();
@@ -166,20 +191,32 @@ export async function runHook(harness, p, client = createClient(), emit = print)
       save({ contextId });
     }
   } else if (event === "PreToolUse") {
-    const { denial, warnings } = await peer.guard(p.tool_name, p.tool_input, cwd);
+    const { denial, warnings, badRules, guarded } = await peer.guard(p.tool_name, p.tool_input, cwd, {
+      call: callId,
+      badRules: state.badRules,
+    });
+    if (badRules !== undefined || (guarded && state.frozen))
+      save({ ...(badRules !== undefined && { badRules }), ...(guarded && { frozen: 0 }) });
     if (denial) {
       result.permissionDecision = "deny";
       result.permissionDecisionReason = "roster: " + denial;
       return emit({ hookSpecificOutput: result });
     }
     if (warnings?.length) context.push(...warnings);
-  } else if (event !== "PostToolUse") return;
+  } else if (after) {
+    if (frozen) return;
+    if (shellCall(p.tool_name)) context.push(...(await peer.endCall(callId, !!p.tool_response?.backgroundTaskId)));
+    if (child) return;
+  } else return;
 
   // A failed mail check must never block a tool.
-  const mail = await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(() => null);
+  const ask = !child && !peer.frozen && !(frozen && event === "PreToolUse");
+  const mail = ask ? await peer.get("/mail", { queuedOnly: start ? 0 : 1, once: 1 }).catch(peer.noteTimeout) : null;
+  if (peer.frozen) save({ frozen: Date.now() });
   if (mail?.text) context.push(mail.text);
   if (!context.length) return;
   if (context.length) result.additionalContext = context.join("\n");
   await emit({ hookSpecificOutput: result, ...(start && { systemMessage: "Roster session " + peer.id }) });
-  if (mail?.text) await peer.ack(mail);
+  // The host already has its one reply. Unacknowledged mail can be delivered again.
+  if (mail?.text) await peer.ack(mail).catch(() => {});
 }

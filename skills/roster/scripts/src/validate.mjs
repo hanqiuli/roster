@@ -18,14 +18,17 @@ export function validate(input, method) {
       "terse",
       "mail",
       "checkMail",
+      "prompt",
+      "keep",
     ]) {
       if (key in input && typeof input[key] !== "boolean") return "Invalid boolean " + key;
     }
     if ("epoch" in input && (!Number.isSafeInteger(input.epoch) || input.epoch < 1)) return "Invalid epoch";
     if (input.manual && input.pid != null) return "Choose a process ID or a manual session";
     if (input.from && input.session && input.from !== input.session) return "Session does not match sender";
+    if (input.author && input.session && input.author !== input.session) return "Session does not match author";
   }
-  for (const field of ["session", "from", "author"]) {
+  for (const field of ["session", "from", "author", "owner"]) {
     if (field in input && !validId(input[field])) return "Invalid " + field;
   }
   if ("to" in input && input.to !== "*" && !validId(input.to)) return "Invalid recipient";
@@ -53,13 +56,16 @@ export function validate(input, method) {
     "with",
     "tag",
     "uuid",
+    "call",
+    "postId",
   ]) {
     const value = input[field];
-    if (value != null && (typeof value !== "string" || value.length > (field === "body" ? 64000 : 8192))) {
+    const cap = field === "body" ? 64000 : field === "postId" ? 128 : 8192;
+    if (value != null && (typeof value !== "string" || value.length > cap)) {
       return "Invalid " + field;
     }
   }
-  for (const field of ["files", "keys", "dispatchIds", "tags"]) {
+  for (const field of ["files", "keys", "check", "trees", "hold", "background", "dispatchIds", "tags"]) {
     const list = input[field];
     if (
       list !== undefined &&

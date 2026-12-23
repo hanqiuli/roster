@@ -1,29 +1,34 @@
-import { homedir } from "node:os";
+import { hostname } from "node:os";
 import path from "node:path";
+import { localPath } from "./paths.mjs";
 
 const hosts = new Set(["host", "pod", "gpu", "job", "screen", "tmux"]);
+// A claim on this machine means the same under each of its names.
+const here = new Set(["localhost", "127.0.0.1", hostname(), hostname().split(".")[0]].map((name) => name.toLowerCase()));
 const buckets = new Set(["s3", "gs", "r2"]);
 
 function fileKey(value, hasSlashes) {
-  let name = hasSlashes && !value ? "/" : value;
-  if (name === "~" || name.startsWith("~/")) name = path.join(homedir(), name.slice(1));
+  let name = localPath(hasSlashes && !value ? "/" : value);
+  // macOS opens the same file for composed and decomposed accents.
+  if (process.platform === "darwin") name = name.normalize("NFC");
   if (process.platform === "win32") {
     name = name.replaceAll("\\", "/");
-    const drive = name.match(/^\/?([A-Za-z]:)\/(.*)$/);
-    if (drive) name = "/" + drive[1].toLowerCase() + path.posix.resolve("/", drive[2].toLowerCase());
+    // Keep the user's spelling for the board. Only the identity is case-insensitive.
+    const drive = name.match(/^\/?([A-Za-z]:)\/(.*)$/) ?? name.match(/^\/([A-Za-z]:)$/);
+    if (drive) {
+      const tail = path.posix.resolve("/", drive[2] || "");
+      const display = (drive[1] + tail).replaceAll("/", "\\");
+      const segs = display.toLowerCase().split("\\").filter(Boolean);
+      return { scheme: "file", authority: "", segs, key: "file:///" + segs.join("/"), display };
+    }
     if (hasSlashes && !name.startsWith("/")) name = "//" + name;
     if (name.startsWith("//")) {
-      const unc = name.toLowerCase().match(/^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/);
+      const unc = name.match(/^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/);
       if (!unc) return null;
-      const segs = [
-        unc[2],
-        ...path.posix
-          .resolve("/", unc[3] || "")
-          .split("/")
-          .filter(Boolean),
-      ];
-      const display = "//" + unc[1] + "/" + segs.join("/");
-      return { scheme: "file", authority: unc[1], segs, key: "file:" + display, display };
+      const tail = path.posix.resolve("/", unc[3] || "");
+      const display = ("//" + unc[1] + "/" + unc[2] + (tail === "/" ? "" : tail)).replaceAll("/", "\\");
+      const [authority, ...segs] = display.slice(2).toLowerCase().split("\\");
+      return { scheme: "file", authority, segs, key: "file://" + authority + "/" + segs.join("/"), display };
     }
   }
   if (!name.startsWith("/")) return null;
@@ -35,7 +40,10 @@ function fileKey(value, hasSlashes) {
 export function normKey(raw) {
   if (typeof raw !== "string" || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(raw)) return null;
   const text = raw.trim();
+  if (process.platform === "win32" && /^(?:[a-z]:[\\/](?!\/)|\\\\|~\\)/i.test(text)) return fileKey(text, false);
   const match = text.match(/^([A-Za-z][A-Za-z0-9+.-]*):(\/\/)?(.*)$/);
+  // Without this, a bare path would become a task that no file guard ever meets.
+  if (!match && /^~?\/./.test(text)) return fileKey(text, false);
   const scheme = match ? match[1].toLowerCase() : "task";
   const rest = match ? match[3] : text;
 
@@ -43,8 +51,9 @@ export function normKey(raw) {
 
   if (hosts.has(scheme)) {
     const segs = rest.split(/[:/]/).filter(Boolean);
-    const authority = segs.shift()?.toLowerCase();
+    let authority = segs.shift()?.toLowerCase();
     if (!authority) return null;
+    if (here.has(authority)) authority = "localhost";
     if (segs.length && scheme !== "pod" && scheme !== "host") segs.unshift(scheme === "gpu" ? "gpu" : "job");
     const tail = segs.length ? "/" + segs.join("/") : "";
     const display =
@@ -69,6 +78,14 @@ export function relation(a, b) {
   for (let i = 0; i < n; i++) if (a.segs[i] !== b.segs[i]) return null;
   if (a.segs.length === b.segs.length) return "eq";
   return a.segs.length < b.segs.length ? "a-anc" : "b-anc";
+}
+
+// A shared parent allows work on a child. An exclusive parent locks its whole subtree.
+export function clashes(a, aMode, b, bMode) {
+  const rel = relation(a, b);
+  if (!rel) return false;
+  if (rel === "eq") return aMode === "x" || bMode === "x";
+  return (rel === "a-anc" ? aMode : bMode) === "x";
 }
 
 function branch() {
@@ -107,10 +124,15 @@ export class ClaimIndex {
   #root = branch();
   #owners = new Map();
   #claims;
+  #size = 0;
 
   constructor(claims) {
     this.#claims = claims;
     for (const [slot, claim] of Object.entries(claims)) this.#add(slot, claim, parseClaim(slot, claim));
+  }
+
+  get size() {
+    return this.#size;
   }
 
   #add(slot, claim, parsed) {
@@ -120,6 +142,7 @@ export class ClaimIndex {
       node = node.children.get(part);
     }
     node.entries.set(slot, claim);
+    this.#size++;
 
     if (!this.#owners.has(claim.holder)) this.#owners.set(claim.holder, new Map());
     const keys = this.#owners.get(claim.holder);
@@ -155,7 +178,7 @@ export class ClaimIndex {
       parent.children.delete(part);
       node = parent;
     }
-    return delete this.#claims[slot];
+    return delete this.#claims[slot] && (--this.#size, true);
   }
 
   slots(parsed, who) {

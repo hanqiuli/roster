@@ -5,6 +5,7 @@ import { sep } from "node:path";
 import { createInterface } from "node:readline";
 import { stateDirectory } from "../src/config.mjs";
 import { loadHookState } from "../src/hooks.mjs";
+import { version } from "../src/version.mjs";
 
 const colors = [
   "#00afff",
@@ -75,7 +76,7 @@ function respond(method, params) {
       return {
         protocolVersion: "2025-06-18",
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "roster-statusline", version: "1.0.0" },
+        serverInfo: { name: "roster-statusline", version },
       };
     case "ping":
       return {};

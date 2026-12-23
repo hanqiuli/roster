@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as pause } from "node:timers/promises";
+import { hosted } from "./hosted.mjs";
 import { sandbox } from "./sandbox.mjs";
 
 const sender = { session: "author", hsid: "sender-id" };
@@ -108,4 +109,52 @@ test("a shortened host preview tells the user how to retrieve the exact body", a
   );
   const result = await request("/inbox?session=reader&after=" + (seq - 1));
   assert.equal(result.messages[0].body, body);
+});
+
+test("a letter to one peer is not listed as a decision or handoff for everyone", async (t) => {
+  const { request } = await setup(t);
+  await request("/post", { ...note, kind: "decision" });
+  await request("/post", { ...note, kind: "handoff", key: "task:build" });
+  await request("/post", { ...sender, kind: "decision", body: "Use tabs" });
+  const { decisions, handoffs } = await request("/board");
+  assert.deepEqual(decisions.map((e) => e.body), ["Use tabs"]);
+  assert.deepEqual(handoffs, []);
+});
+
+test("a dispatch labeled as the user's is shown as the sender's claim", async (t) => {
+  const { request } = await setup(t);
+  await request("/dispatch", { ...job, provenance: "user" });
+  const { text } = await request("/mail?session=reader");
+  assert.match(text, /from `author` \(the sender says the user asked for this, unverified, hop=1/);
+  assert.doesNotMatch(text, /provenance=user/);
+});
+
+test("a full mailbox refuses a letter instead of dropping the oldest one", async (t) => {
+  const { request } = await setup(t, { ROSTER_MAX_INBOX: "2" });
+  for (let i = 0; i < 4; i++) await request("/post", { ...note, body: "letter " + i });
+  const { error } = await request("/post", { ...note, body: "one too many" }, 429);
+  assert.match(error, /^reader has 4 unread letters/);
+  const { messages } = await request("/mail?session=reader");
+  assert.equal(messages[0].body, "letter 0");
+  await request("/ack", { ...receiver, seq: messages[0].seq });
+  await request("/post", { ...note, body: "fits again" });
+});
+
+test("hooks of parallel tool calls deliver a message once, and an unconfirmed one again", async (t) => {
+  const { box, client, hook } = await hosted(t);
+  await hook("SessionStart");
+  const { id: session } = (await box.request("/peers")).sessions.find((s) => s.harness === "claude");
+  const send = (body) => box.request("/post", { session: "peer", to: session, body });
+  await send("The build is green");
+  const calls = [1, 2, 3, 4, 5, 6].map((id) =>
+    hook("PostToolUse", { tool_name: "Bash", tool_use_id: "t" + id, tool_input: { command: "ls" } }),
+  );
+  const seen = (await Promise.all(calls)).filter((reply) => reply.additionalContext?.includes("The build is green"));
+  assert.equal(seen.length, 1);
+
+  await send("Ship it");
+  assert.match((await client.get("/mail", { session, once: 1 })).text, /Ship it/);
+  assert.equal((await client.get("/mail", { session, once: 1 })).text, "");
+  assert.match((await client.get("/mail", { session })).text, /Ship it/);
+  assert.match((await client.post("/idle", { session })).text, /Ship it/);
 });

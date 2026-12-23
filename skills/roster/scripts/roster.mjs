@@ -4,6 +4,8 @@ import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { localPath } from "./src/paths.mjs";
+import { clean } from "./src/board.mjs";
 import { createClient, RosterError } from "./src/client.mjs";
 
 const usage = [
@@ -14,8 +16,12 @@ const usage = [
   "  join --task TEXT                  Register a manual session",
   "  beat [--task TEXT] [--focus TEXT] Update your presence",
   "  whoami | brief | peers | board    Check status and changes",
-  "  claim --key KEY [--mode x|s] [--ttl MINUTES] [--note TEXT]",
-  "  release --key KEY [--epoch N]     Release a claim, optionally checking its epoch",
+  "  claim --key KEY [--key KEY ...] [--mode x|s] [--ttl MINUTES] [--note TEXT] [--wait [SECONDS]]",
+  "                                    Claim all keys or none. --wait stands in line, 100 seconds by default",
+  "  release --key KEY [--key KEY ...] [--epoch N]",
+  "                                    Release claims, or give up a place in line",
+  "  run --key KEY [--key KEY ...] [--mode x|s] [--wait [SECONDS]] [--note TEXT] -- COMMAND [ARGS]",
+  "                                    Hold claims for as long as a command runs",
   "  touch --key KEY [--key KEY ...]   Record use and check for warnings",
   "  share --key file:/path --with ID[,ID] --user QUOTE",
   "  unshare --key file:/path          End co-ownership",
@@ -28,6 +34,7 @@ const usage = [
   "  dispatches [--status STATE] [--all] [--id ID] | accept ID | done ID [--failed | --status failed] [--note TEXT]",
   "  forum channels | list [--tag TAG] | read ID | post --title TEXT --body TEXT",
   "  panel [--no-open]                 Open the local read-only board",
+  "  rules [check -- COMMAND]          List the rules in force here, or explain a command",
   "  config --harness claude|codex     Print a hook configuration without editing files",
   "  hook --harness NAME               Read an agent event from stdin",
   "  scan | sweep | leave              Discover sessions, check liveness, or exit",
@@ -63,11 +70,13 @@ const allowed = {
   beat: "task focus mode after no-mail",
   brief: "mode after no-mail terse",
   config: "harness",
+  rules: "cwd",
   hook: "harness",
   panel: "no-open",
   events: "after wait topic",
-  claim: "key note mode quiet ttl",
+  claim: "key note mode quiet ttl wait",
   release: "key note epoch",
+  run: "key note mode wait cwd",
   touch: "key",
   share: "key with user",
   unshare: "key",
@@ -93,7 +102,8 @@ function validateArgs(f, args, tokens) {
   const action = command === "forum" ? "forum " + (sub || "list") : command;
   const limit =
     action === "forum read" ? 3 : ["daemon", "hook", "accept", "done", "forum"].includes(command) ? 2 : 1;
-  if (args.length > limit) throw new TypeError("Unexpected argument for " + action);
+  const words = command === "run" || (command === "rules" && sub === "check");
+  if (args.length > limit && !words) throw new TypeError("Unexpected argument for " + action);
   const flags = new Set(("dir json session " + (allowed[action] || "")).split(" "));
   for (const { kind, name } of tokens) {
     if (kind !== "option") continue;
@@ -115,11 +125,28 @@ function validateArgs(f, args, tokens) {
   }
 }
 
+// The number after --wait is optional. A claim ends before common tool time limits, and
+// a job waits as long as it takes.
+function withDefaultWait(args) {
+  const seconds = { claim: 100, run: 1e9 }[args[0]];
+  const end = args.indexOf("--");
+  const at = args.indexOf("--wait");
+  if (!seconds || at < 0 || (end >= 0 && at > end) || /^\d/.test(args[at + 1] ?? "")) return args;
+  return args.with(at, "--wait=" + seconds);
+}
+
 function print(value) {
   if (value === undefined) return;
   if (typeof value === "string") {
-    console.log(value.trimEnd().replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""));
-  } else console.log(JSON.stringify(value, null, 2));
+    console.log(clean(value).trimEnd());
+  } else {
+    console.log(
+      JSON.stringify(value, null, 2).replace(
+        /[\x7f-\x9f]/g,
+        (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+      ),
+    );
+  }
 }
 
 function need(name, value) {
@@ -160,7 +187,8 @@ async function daemon(action, dir) {
 }
 
 async function inferSession(client) {
-  const { sessions } = await client.get("/peers");
+  // A job is a session too. Whoever asks from inside one is the session that started it.
+  const sessions = (await client.get("/peers")).sessions.filter((s) => s.harness !== "job");
   const hsid = process.env.ANTIGRAVITY_CONVERSATION_ID;
   const specific = hsid && sessions.find((s) => s.harness === "agy" && s.hsid === hsid);
   if (specific) return specific.id;
@@ -171,6 +199,48 @@ async function inferSession(client) {
     if (matches.length > 1) throw new Error("Several sessions share this process. Pass --session ID.");
     if (matches.length) return matches[0].id;
   }
+}
+
+// Answers from the board, so it changes nothing and needs no session.
+async function explain(words, cwd, client, f) {
+  if (!words.length) throw new TypeError("Pass a command after --");
+  const command = words.length > 1 ? words : words[0];
+  const [{ commandChecks }, { rulesForCommand }, { normKey, relation, clashes }] = await Promise.all([
+    import("./src/resources.mjs"),
+    import("./src/rules.mjs"),
+    import("./src/claims.mjs"),
+  ]);
+  const { needs, problems } = rulesForCommand(command, cwd, client.dir);
+  const { check = [] } = commandChecks(command, cwd);
+  const { claims, waits = [], shares = [], sessions } = await client.get("/board");
+  const session = f.session || process.env.ROSTER_SESSION || (await inferSession(client));
+  const owners = new Map(sessions.map((s) => [s.id, s.owner]));
+  const myOwner = owners.get(session);
+  const blocks = (key, who, raw, mode) => {
+    if (session && (who === session || who === myOwner || owners.get(who) === session)) return false;
+    const other = normKey(raw);
+    if (!other || !clashes(key, "x", other, mode)) return false;
+    return !shares.some((s) => s.members.includes(session) && s.members.includes(who) &&
+      [key, other].every((k) => ["eq", "a-anc"].includes(relation(normKey(s.key), k))));
+  };
+  const wanted = [
+    ...check.map((key) => ({ key: normKey(key), why: "the command names it", then: "checked, not claimed" })),
+    ...needs.map(({ key, run, file, background }) => ({
+      key,
+      why: 'the rule "' + run + '" in ' + file + " needs it",
+      then: background ? "held until released, because it runs in the background" : "held while it runs",
+    })),
+  ].filter(({ key }) => key);
+  const results = wanted.map(({ key, why, then }, i) => {
+    const alone = i >= check.length || key.scheme === "file";
+    const holder = claims.find((c) => (alone || c.mode === "x") && blocks(key, c.holder, c.key, c.mode))?.holder;
+    const first = i >= check.length && waits.find((w) => w.keys.some((k) => blocks(key, w.who, k, w.mode)))?.who;
+    const refused = holder ? holder + " holds it" : first && first + " waits in line for it";
+    return { key: key.display, why, result: refused ? "refused, " + refused : then };
+  });
+  if (f.json) return { refused: results.some((r) => r.result.startsWith("refused")), results, problems };
+  const lines = results.map((r) => r.key + "  " + r.result + ". " + r.why[0].toUpperCase() + r.why.slice(1) + ".");
+  return [...(lines.length ? lines : ["Nothing to check. The command would run."]), ...problems].join("\n");
 }
 
 function forumText(data) {
@@ -203,7 +273,12 @@ function forumText(data) {
 }
 
 async function main() {
-  const { values: f, positionals, tokens } = parseArgs({ options, allowPositionals: true, tokens: true });
+  const { values: f, positionals, tokens } = parseArgs({
+    options,
+    args: withDefaultWait(process.argv.slice(2)),
+    allowPositionals: true,
+    tokens: true,
+  });
   const [command, sub, arg] = positionals;
   if (f.version) return version;
   if (!command || command === "help" || f.help) return usage;
@@ -218,20 +293,26 @@ async function main() {
   if (command === "daemon") return daemon(sub || "status", f.dir);
   const client = createClient({ dir: f.dir });
   const { get, post } = client;
-  const cwd = resolve(f.cwd || process.cwd());
+  const cwd = resolve(localPath(f.cwd || process.cwd()));
   const team = f.team || process.env.ROSTER_TEAM;
   switch (command) {
     case "config": {
       const harness = need("harness", f.harness);
       if (!["claude", "codex"].includes(harness)) throw new TypeError("Choose claude or codex");
       const events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"];
-      if (harness === "claude") events.push("PostToolUse", "Stop");
+      events.push("PostToolUse");
+      if (harness === "claude") events.push("PostToolUseFailure", "Stop");
       const hooks = {};
       for (const event of events) {
         const command = "roster hook --harness " + harness;
         const group = { hooks: [{ type: "command", command }] };
         if (harness === "claude" && event.endsWith("ToolUse"))
-          group.matcher = "Write|Edit|MultiEdit|NotebookEdit|Bash";
+          group.matcher =
+            "^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__.+_(?:write|create|edit|delete|move|rename)_file)$";
+        // Tells roster that a command ended, which releases what a rule held for it.
+        if (event === "PostToolUseFailure") group.matcher = "^Bash$";
+        if (harness === "codex" && event === "PostToolUse")
+          group.matcher = "^(?:functions\\.)?(?:[Bb]ash|shell|shell_command|local_shell|run_command|exec_command)$";
         hooks[event] = [group];
       }
       return { hooks };
@@ -256,7 +337,8 @@ async function main() {
               },
             };
           }
-          throw new TypeError("Roster hook could not process the event", { cause: error });
+          // The exit code for a usage error would make hosts refuse a prompt or a stop.
+          if (!event) throw new TypeError("Roster hook could not process the event", { cause: error });
         }
         console.error("Roster hook:", event ? error.message : "Invalid JSON");
       }
@@ -284,6 +366,35 @@ async function main() {
         after: f.after,
         mail: !f["no-mail"],
       });
+    }
+    case "rules": {
+      const rules = await import("./src/rules.mjs");
+      const files = rules.loadRules(cwd, client.dir);
+      if (sub === "check") return explain(positionals.slice(2), cwd, client, f);
+      if (sub) throw new TypeError("Use roster rules or roster rules check -- COMMAND");
+      if (f.json) return files.map(({ file, error, rules }) => ({ file, error, rules: rules.map(({ run, key }) => ({ run, needs: key.display })) }));
+      const lines = files.flatMap(({ file, error, rules }) => [
+        file + (error ? "  ignored: " + error : ""),
+        ...rules.map(({ run, key }) => "  " + run + "  needs " + key.display),
+      ]);
+      return lines.join("\n") || "No rules here. Add .roster.json at the repository root or rules.json in " + client.dir;
+    }
+    case "run": {
+      const end = tokens.find((token) => token.kind === "option-terminator");
+      const first = tokens.filter((token) => token.kind === "positional")[1];
+      if (!first || !end || first.index < end.index) throw new TypeError("Use roster run --key KEY -- COMMAND");
+      if (f.mode !== undefined && !["x", "s"].includes(f.mode)) throw new TypeError("Choose --mode x or s");
+      const { runJob } = await import("./src/run.mjs");
+      process.exitCode = await runJob(client, {
+        words: positionals.slice(1),
+        owner: f.session || process.env.ROSTER_SESSION || (await inferSession(client)),
+        keys: need("key", f.key),
+        mode: f.mode,
+        note: f.note,
+        wait: number("wait", f.wait),
+        cwd,
+      });
+      return;
     }
     case "board":
       return get("/board", { format: f.json ? "json" : "md" });
@@ -336,7 +447,7 @@ async function main() {
     (f.all && command === "dispatches" ? undefined : await inferSession(client));
   if (command !== "dispatches" && (command !== "forum" || sub === "post")) need("session", session);
   const key = () => {
-    if (f.key?.length > 1) throw new TypeError("Only touch accepts multiple keys");
+    if (f.key?.length > 1) throw new TypeError("Only claim, release and touch accept multiple keys");
     return need("key", f.key?.[0]);
   };
   const body = () => {
@@ -375,17 +486,24 @@ async function main() {
         after: f.after,
         mail: !f["no-mail"],
       });
-    case "claim":
-      return post("/claim", {
+    case "claim": {
+      const keys = need("key", f.key);
+      const ask = {
         session,
-        key: key(),
+        ...(keys.length > 1 ? { keys } : { key: keys[0] }),
         note: f.note,
         mode: f.mode,
         quiet: f.quiet,
         ttlMs: f.ttl === undefined ? undefined : number("ttl", f.ttl, Number.MIN_VALUE) * 60000,
-      });
+      };
+      if (f.wait === undefined) return post("/claim", ask);
+      const { claimInLine } = await import("./src/run.mjs");
+      const result = await claimInLine(client, ask, number("wait", f.wait));
+      if (!result.granted) process.exitCode = 75;
+      return result;
+    }
     case "release":
-      return post("/release", { session, key: key(), note: f.note, epoch: number("epoch", f.epoch, 1) });
+      return post("/release", { session, ...(f.key?.length > 1 ? { keys: f.key } : { key: key() }), note: f.note, epoch: number("epoch", f.epoch, 1) });
     case "touch":
       return post("/touch", { session, keys: need("key", f.key) });
     case "share":
@@ -437,6 +555,8 @@ async function main() {
         note: f.note || f.result,
       });
     case "dispatches": {
+      if (f.status && !["queued", "delivered", "accepted", "done", "failed"].includes(f.status))
+        throw new TypeError("Choose --status queued, delivered, accepted, done or failed");
       const r = await get("/dispatches", {
         id: f.id,
         session: f.all ? undefined : session,
@@ -491,10 +611,22 @@ async function main() {
   }
 }
 
+// An older daemon does not know newer requests, and its errors can point the wrong way.
+async function versionHint() {
+  const args = process.argv.slice(2);
+  const own = args.slice(0, args.includes("--") ? args.indexOf("--") : undefined);
+  const { dir } = parseArgs({ options, args: own, allowPositionals: true, strict: false }).values;
+  const daemon = await createClient({ dir, autoStart: false, timeout: 1000 }).get("/healthz").catch(() => null);
+  if (!daemon?.version || daemon.version.localeCompare(version, "en", { numeric: true }) >= 0) return;
+  const command = "roster daemon restart" + (dir ? " --dir '" + dir.replaceAll("'", "'\\''") + "'" : "");
+  console.error(clean("roster: The daemon still runs version " + daemon.version + ". To update it to " + version + ", run: " + command));
+}
+
 try {
   print(await main());
 } catch (error) {
   if (error.data) print(error.data);
-  else console.error("roster:", error.message);
+  else console.error("roster:", clean(error.message));
+  if (error.status) await versionHint();
   process.exitCode = error instanceof TypeError || error.code?.startsWith("ERR_PARSE_ARGS") ? 2 : 1;
 }

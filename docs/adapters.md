@@ -41,10 +41,16 @@ on the integration. Remove the added hook groups to disconnect.
 
 Both adapters handle session start and end, prompt submission and tool
 checks. They retain automatic edit claims until expiry, explicit release or
-session end. Claude Code also checks mail after tools and can continue once
+session end. Both report when a command ends, which releases what a
+[rule](guide.md#rules-for-commands) held for it. Claude Code also checks mail after tools and can continue once
 at stop for pending work. Codex hosts with a turn notification command can
 run `roster hook --harness codex-notify` with the notification JSON as a
 final argument to report an idle turn.
+
+When upgrading from 1.2.0, restart the daemon with the updated CLI and
+regenerate the hook configuration. Older daemons ignore command checks
+and rules. New hooks warn in that case, or deny recognized writes in
+strict mode. Old hooks still check edits but send no command checks.
 
 Set `ROSTER_CONTEXT_FILE` to an absolute path to include a short local
 instruction file on start and when it changes. Files over 16 KiB are
@@ -59,17 +65,17 @@ Register `integrations/antigravity.mjs` for camelCase hook payloads in
 {
   "roster": {
     "SessionStart": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ],
     "PreInvocation": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ],
     "PreToolUse": [{
       "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|apply_patch|run_command",
-      "hooks": [{ "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }]
+      "hooks": [{ "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }]
     }],
     "Stop": [
-      { "type": "command", "command": "node /path/to/roster/integrations/antigravity.mjs", "timeout": 15 }
+      { "type": "command", "command": "node \"/path/to/roster/integrations/antigravity.mjs\"", "timeout": 15 }
     ]
   }
 }
@@ -132,8 +138,8 @@ For Antigravity or Claude Code, configure a command that receives the host's
 status JSON on standard input. Use the corresponding command.
 
 ```sh
-node /path/to/roster/integrations/statusline.mjs agy
-node /path/to/roster/integrations/statusline.mjs claude
+node "/path/to/roster/integrations/statusline.mjs" agy
+node "/path/to/roster/integrations/statusline.mjs" claude
 ```
 
 For Codex builds that support a status line provider over MCP, merge these
@@ -152,9 +158,10 @@ status_line_provider = { server = "roster-statusline", tool = "statusline" }
 ## Writing another adapter
 
 Call `toolResources` with the tool name, input, and an absolute working
-directory. It returns `files` for exclusive edit claims and `keys` for
-advisory shell activity. You can also construct these arrays directly if
-your host uses different payloads.
+directory. It returns `files` for exclusive edit claims, `keys` for
+advisory shell activity, and `check` and `trees` for what a shell command
+would change. Pass the whole result to `/guard`. You can also construct
+these arrays directly if your host uses different payloads.
 
 ```js
 import { createClient } from "@hanqiuli/roster";
@@ -179,14 +186,52 @@ Use a distinct, stable `hsid` for each real conversation. The daemon checks
 all files in a single request and rejects conflicting edits with HTTP 409.
 Handle failures before invoking the tool. The built-in hooks deny conflicts
 and let work continue with a warning if the daemon is unreachable. Set
-`ROSTER_STRICT=1` to deny recognized file writes during an outage or when
-the adapter cannot determine every file in an edit. Custom adapters can
+`ROSTER_STRICT=1` to deny recognized writes, in tools and commands, during
+an outage or when the adapter cannot determine every file in an edit. Custom adapters can
 pass `{ strict: true }` as the fourth argument to `toolResources` and
 handle the resulting `TypeError` before running a tool.
 `ROSTER_DISABLE=1` disables participation in the adapters.
 
 The extractor reads file arguments and patch headers, including both paths
 of a move. Shell hints recognize common SSH targets, named tmux or screen
-jobs and cloud storage URLs. They cannot see every command, redirection,
-alias, variable expansion or symlink. Use explicit claims around scripts
-and resources the extractor cannot identify.
+jobs and cloud storage URLs.
+
+## What is checked in a shell command
+
+The hook checks literal targets against existing claims before the tool
+runs. These checks alone take no claim. Use a [rule](guide.md#rules-for-commands)
+to claim a resource when the command starts.
+
+| Command | Checked |
+| --- | --- |
+| `> f`, `>> f`, `&> f`, `tee f`, `truncate -s 0 f` | The file |
+| `sed -i`, `perl -pi` | Each named file |
+| `cp a f`, `mv a f`, `rm f` | The file, and for `mv` the source too |
+| `rm -rf dir` | The folder and every claim inside it |
+| `git checkout -- f`, `git restore f`, `git rm f`, `git mv a f` | Named paths, including the source of a move |
+| `git stash`, `git reset --hard`, `git clean` | A warning if a peer holds a file in that checkout |
+| `--port N`, `PORT=N cmd`, `docker run -p N:M`, `python -m http.server N`, and `-p N` for known dev servers | `port:N` |
+| `aws s3 cp/mv/sync/rm`, `aws s3api put/copy/delete-object`, `gsutil`, `gcloud storage`, `s5cmd`, `rclone` | The object or prefix written or deleted |
+| `CUDA_VISIBLE_DEVICES=N cmd`, `docker run --gpus device=N`, also inside `ssh HOST '...'` | `gpu:HOST:N` |
+
+The parser handles common forms of quoting, `cd`, subshells, `bash -c` and
+wrappers such as `sudo` and `timeout`. It treats heredoc bodies as data and
+can miss writes in substitutions inside them. For a command sent over
+`ssh` it skips file and port checks on the other machine.
+
+Ports, buckets and GPUs are refused only for an exclusive claim. Connecting
+with a known client such as `curl` and reading a bucket normally stay free.
+An unfamiliar client's `--port` flag can look like a listener. A plain
+`ssh HOST` without a rule only warns. For a local GPU use `gpu:localhost:N` or this machine's
+name. Both mean the same. An `rclone` remote is matched when its name starts
+with `s3`, `gs`, `gcs` or `r2`.
+
+The parser can miss ports in config files, `docker compose` or a separate
+`export PORT=N`. Put publish and GPU flags before the container image.
+Options before `run` such as `docker --context default run` can hide targets.
+Do not rely on checks for `--gpus all`, Slurm requests, variables, globs,
+names piped into `xargs`, `find -exec`, aliases, scripts, `make`, formatters,
+`patch` or code passed to Python or Node. Spell paths consistently across
+symlinks and mounts. The [extractor](../skills/roster/scripts/src/resources.mjs)
+keeps the first 256 distinct targets in each shell check list and drops
+the rest. Use explicit claims for larger or indirect operations.

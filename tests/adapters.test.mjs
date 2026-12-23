@@ -262,7 +262,7 @@ test("strict mode blocks unidentified writes, including a failed hook state save
     assert.deepEqual(await attempt(edit), ["deny"]);
     assert.deepEqual(await attempt(event), ["deny"]);
     assert.deepEqual(await attempt({ ...event, tool_input: {} }), ["deny"]);
-    assert.deepEqual(await attempt({ ...event, agent_id: "child" }), []);
+    assert.deepEqual(await attempt({ ...event, agent_id: "child" }), ["deny"]);
   }
   const agy = { hookEventName: "PreToolUse", toolCall: { name: "write_to_file", args: { TargetFile: "a" } } };
   const strict = { ROSTER_STRICT: "1" };
@@ -378,4 +378,75 @@ test("status lines read local hook state, clamp context usage and answer newline
   );
   assert.match(response[1].result.contents[0].text, /25% context.*green-bird/);
   assert.equal(response[2].error.code, -32602);
+});
+
+test("a broken guard reply is an outage, not a claim conflict", async (t) => {
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  for (const reply of [{}, null, "offline", { granted: "no" }, { granted: true, warn: 1 }, { status: 401 }]) {
+    const post = async () => {
+      if (reply?.status) throw Object.assign(new Error("unavailable"), reply);
+      return reply;
+    };
+    const peer = participant({ post }, "thread", null, null, "worker");
+    const guard = () => peer.guard("Write", { path: "free" }, root);
+    process.env.ROSTER_STRICT = "0";
+    const result = await guard();
+    assert.equal(result.denial, undefined);
+    assert.match(result.warnings[0], /could not check/);
+    process.env.ROSTER_STRICT = "1";
+    assert.match((await guard()).denial, /could not check/);
+  }
+});
+
+test("a failed mail acknowledgment cannot undo a printed tool decision", async (t) => {
+  const box = profile(t);
+  const replies = [];
+  const client = {
+    dir: box.dir,
+    async post(route) {
+      if (route === "/hello") return { session: "worker", seq: 0 };
+      throw new Error("storage unavailable");
+    },
+    async get() {
+      return { text: "pending", messages: [{ seq: 1 }] };
+    },
+  };
+  const event = { hook_event_name: "PreToolUse", session_id: "thread", tool_name: "Bash", tool_input: { command: "ls" } };
+  await runHook("claude", event, client, (reply) => replies.push(reply));
+  assert.deepEqual(replies, [{ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "pending" } }]);
+});
+
+test("hooks report a daemon that ignored the command check", async (t) => {
+  const box = profile(t);
+  const prior = process.env.ROSTER_STRICT;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ROSTER_STRICT;
+    else process.env.ROSTER_STRICT = prior;
+  });
+  const post = async () => ({ granted: true, claims: [], warn: [] });
+  const peer = participant({ dir: box.dir, post }, "thread", null, null, "worker");
+  const check = () => peer.guard("Bash", { command: "echo ok > output" }, box.dir);
+  process.env.ROSTER_STRICT = "0";
+  assert.match((await check()).warnings.join(" "), /restart the daemon/i);
+  assert.deepEqual(await peer.guard("Bash", { command: "ls" }, box.dir), {});
+  process.env.ROSTER_STRICT = "1";
+  assert.match((await check()).denial, /restart the daemon/i);
+});
+
+test("omp skips mail when the brief already timed out", async (t) => {
+  const asked = [];
+  const handlers = ompHost(t, {
+    async post() { return { session: "worker", seq: 0 }; },
+    async get(route) {
+      asked.push(route);
+      throw new DOMException("timeout", "TimeoutError");
+    },
+  });
+  await handlers.session_start({}, ctx);
+  await handlers.before_agent_start();
+  assert.deepEqual(asked, ["/brief"]);
 });

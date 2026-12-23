@@ -15,12 +15,12 @@ Use [Skills](https://github.com/vercel-labs/skills/blob/main/docs/commands.md) t
 npx skills add hanqiuli/roster -g
 ```
 
-For a pinned install on Codex and Claude Code, run the following instead.
+To stay on one version, pin its tag. This example is for Codex and Claude Code.
 Remove the host you do not need. Review any existing Roster installation
 first. The `-y` option accepts the install without prompting.
 
 ```sh
-npx -y skills add hanqiuli/roster@v1.2.0 -g -a codex claude-code -y
+npx -y skills add hanqiuli/roster@v1.3.0 -g -a codex claude-code -y
 ```
 
 Omit `-g` for a project install. Add `--copy` if your environment cannot
@@ -36,7 +36,7 @@ Replace `claude-code` with the GitHub CLI target in the table.
 gh skill install hanqiuli/roster roster --agent claude-code --scope user
 ```
 
-Add `--pin v1.2.0` to pin this release. For a project, use `--scope project`.
+Add `--pin v1.3.0` to stay on that version. For a project, use `--scope project`.
 Several targets share a project folder. To choose the exact parent folder,
 replace the agent and scope options with `--dir`. For example, install into omp
 using the following command in a POSIX shell or PowerShell.
@@ -47,9 +47,9 @@ gh skill install hanqiuli/roster roster --dir "$HOME/.omp/agent/skills"
 
 ### Download or copy
 
-Download [roster.skill](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.skill)
+Download [roster.skill](https://github.com/hanqiuli/roster/releases/download/v1.3.0/roster.skill)
 for an importer that accepts skill archives, or extract
-[roster.zip](https://github.com/hanqiuli/roster/releases/download/v1.2.0/roster.zip).
+[roster.zip](https://github.com/hanqiuli/roster/releases/download/v1.3.0/roster.zip).
 Both files contain the same folder. You can also copy
 [skills/roster](../skills/roster) from a checkout.
 

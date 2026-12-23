@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="320" viewBox="0 0 700 320" role="img">
+  <title>Two agents take turns on port:3000</title>
+  <desc>The hook refuses finn's command, then allows it after the handoff.</desc>
+  <style>
+    text { font: 600 18px system-ui, sans-serif; fill: #ffffff }
+    .line { font: 15px ui-monospace, Menlo, Consolas, monospace }
+    .label { font-size: 15px; text-anchor: end }
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: pulse 8s infinite }
+      @keyframes pulse { 0%, 23%, 100% { opacity: 0 } 8%, 14% { opacity: .2 } }
+    }
+  </style>
+  <rect width="700" height="320" rx="14" fill="#243552"/>
+  <path d="M0 80H700V160H0ZM0 240H700V306Q700 320 686 320H14Q0 320 0 306Z" fill="#17253e"/>
+  <path d="M36 40V280" stroke="#98bbff" stroke-width="2" opacity=".35"/>
+  <g transform="translate(0 40)">
+    <circle cx="36" r="24" fill="#98bbff" class="pulse" opacity="0" style="animation-delay:0s"/>
+    <circle cx="36" r="15" fill="#98bbff"/>
+    <path transform="translate(36 0)" d="M-7 0H7M0-7V7" stroke="#17253e" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <text x="70" y="-5">mira claims port:3000</text>
+    <text x="674" y="-5" class="label" style="fill:#98bbff">Codex</text>
+    <text x="70" y="21" class="line" style="fill:#ffffff">Testing checkout</text>
+  </g>
+  <g transform="translate(0 120)">
+    <circle cx="36" r="24" fill="#ffcd89" class="pulse" opacity="0" style="animation-delay:2s"/>
+    <circle cx="36" r="15" fill="#ffcd89"/>
+    <path transform="translate(36 0)" d="M-6 0H6" stroke="#17253e" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <text x="70" y="-5">finn tries vite --port 3000</text>
+    <text x="674" y="-5" class="label" style="fill:#ffcd89">Claude Code · Refused</text>
+    <text x="70" y="21" class="line" style="fill:#ffcd89">roster: port:3000 is claimed by mira (Testing checkout)</text>
+  </g>
+  <g transform="translate(0 200)">
+    <circle cx="36" r="24" fill="#98bbff" class="pulse" opacity="0" style="animation-delay:4s"/>
+    <circle cx="36" r="15" fill="#98bbff"/>
+    <path transform="translate(36 0)" d="M0-7V0L5 3" stroke="#17253e" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <text x="70" y="-5">finn waits behind mira</text>
+    <text x="674" y="-5" class="label" style="fill:#98bbff">No. 1 in line</text>
+    <text x="70" y="21" class="line" style="fill:#98bbff">roster claim --session finn --key port:3000 --wait</text>
+  </g>
+  <g transform="translate(0 280)">
+    <circle cx="36" r="24" fill="#85e2c4" class="pulse" opacity="0" style="animation-delay:6s"/>
+    <circle cx="36" r="15" fill="#85e2c4"/>
+    <path transform="translate(36 0)" d="M-7 0L-2 5L7-5" stroke="#17253e" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <text x="70" y="-5">mira releases port:3000. finn retries.</text>
+    <text x="674" y="-5" class="label" style="fill:#85e2c4">Allowed</text>
+    <text x="70" y="21" class="line" style="fill:#85e2c4">vite --port 3000</text>
+  </g>
+</svg>

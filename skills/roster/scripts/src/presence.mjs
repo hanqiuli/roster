@@ -2,52 +2,68 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
+import { localPath } from "./paths.mjs";
 
 const OMP_SESSIONS = process.env.ROSTER_OMP_SESSIONS;
 
 const PASSIVE_FRESH_MS = 10 * 60_000;
 
 const PS_ENV = { ...process.env, TZ: "UTC0", LC_ALL: "C" };
+// Asks the system about each process without learning when it started.
+function probeSignals(pids, start) {
+  const live = {};
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 0);
+      live[pid] = start;
+    } catch (error) {
+      if (error.code === "EPERM") live[pid] = start;
+      else if (error.code !== "ESRCH") return null;
+    }
+  }
+  return live;
+}
+
 function probe(pids) {
   if (!pids.length) return {};
-  if (process.platform === "win32") {
-    const live = {};
-    for (const pid of pids) {
-      try {
-        process.kill(pid, 0);
-        live[pid] = 0;
-      } catch (error) {
-        if (error.code !== "ESRCH") return null;
-      }
-    }
-    return live;
-  }
-  const r = spawnSync("ps", ["-o", "pid=,lstart=", "-p", pids.join(",")], {
+  if (process.platform === "win32") return probeSignals(pids, 0);
+  const r = spawnSync("ps", ["-o", "pid=,stat=,lstart=", "-p", pids.join(",")], {
     encoding: "utf8",
     timeout: 4000,
     env: PS_ENV,
   });
+  // A sandbox can forbid ps, and small containers have none.
+  if (["EPERM", "EACCES", "ENOENT"].includes(r.error?.code)) return probeSignals(pids, null);
   if (r.error || r.signal || (r.status !== 0 && (r.stderr || r.status !== 1))) {
     console.error(`probe failed: ${r.error?.message || r.signal}`);
     return null;
   }
   const alive = {};
+  const missing = new Set(pids);
   for (const line of String(r.stdout || "").split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+(.+)$/);
+    const m = line.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/);
     if (!m && line.trim()) return null;
     if (!m) continue;
-    const start = Date.parse(m[2].trim() + " UTC") / 1000;
+    const pid = Number(m[1]);
+    missing.delete(pid);
+    // A zombie has already exited. Only its parent can clear the entry.
+    if (m[2].startsWith("Z")) continue;
+    const start = Date.parse(m[3].trim() + " UTC") / 1000;
     if (!Number.isFinite(start)) return null;
-    alive[Number(m[1])] = start;
+    alive[pid] = start;
   }
-  return alive;
+  // Even successful ps output can be incomplete. Only ESRCH confirms a missing PID.
+  if (!missing.size) return alive;
+  const others = probeSignals(missing, null);
+  return others && Object.assign(alive, others);
 }
 
 function pstartOf(pid) {
   return probe([pid])?.[pid] ?? null;
 }
 
-const samePstart = (a, b) => a === b;
+// Without a start time a reused process ID cannot be told apart.
+const samePstart = (a, b) => a == null || b == null || a === b;
 
 function scanOmp(state) {
   if (!OMP_SESSIONS) return;
@@ -130,7 +146,8 @@ function readOmpHeader(fp, size) {
 
 function repoRoot(cwd) {
   let d = cwd && path.isAbsolute(cwd) ? cwd : null;
-  while (d && d !== path.dirname(d) && d !== os.homedir()) {
+  if (d && process.platform === "win32") d = path.resolve(localPath(d));
+  while (d && d !== path.dirname(d) && path.relative(os.homedir(), d) !== "") {
     try {
       if (fs.existsSync(path.join(d, ".git"))) return d;
     } catch {}

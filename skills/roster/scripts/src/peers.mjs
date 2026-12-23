@@ -1,3 +1,5 @@
+import { relative } from "node:path";
+
 export function peerSummary(sessions, me, terse) {
   const limit = terse ? 8 : 16;
   const local = [];
@@ -12,7 +14,7 @@ export function peerSummary(sessions, me, terse) {
       continue;
     }
     count++;
-    if (me.repo && peer.repo === me.repo) {
+    if (me.repo && peer.repo && relative(me.repo, peer.repo) === "") {
       sameRepo++;
       if (local.length < limit) local.push(peer);
     } else if (others.length < limit) others.push(peer);

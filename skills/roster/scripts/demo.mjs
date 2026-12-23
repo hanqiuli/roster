@@ -11,7 +11,9 @@ async function register(post, agents) {
     return [editor.session, tester.session];
   }
   const hsids = Array.from({ length: agents }, (_, i) => "worker-" + i);
-  const { workers } = await post("/hello/batch", { harness: "demo", team: "build", hsids });
+  // Allow startup plus time to register and persist each worker in this single request.
+  const timeout = 6500 + 2 * agents;
+  const { workers } = await post("/hello/batch", { harness: "demo", team: "build", hsids }, { timeout });
   return workers.map((w) => w.session);
 }
 

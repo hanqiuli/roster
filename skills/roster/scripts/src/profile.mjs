@@ -28,7 +28,7 @@ function running(pid, started) {
   if (pid === process.pid) return false;
   const live = probe([pid]);
   if (!live) return true;
-  return live[pid] !== undefined && (!started || started === live[pid]);
+  return live[pid] !== undefined && (!started || live[pid] === null || started === live[pid]);
 }
 
 function clearStale(dir) {

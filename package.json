@@ -1,6 +1,6 @@
 {
   "name": "@hanqiuli/roster",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Coordinate local coding agents with resource claims, messaging, task dispatch and team forums.",
   "type": "module",
   "license": "MIT",
@@ -31,10 +31,12 @@
     "skills/roster/scripts/integrations/*.mjs",
     "docs/*.md",
     "docs/board.png",
+    "docs/port-*.svg",
     "tests/*.mjs",
     "bench/*.mjs",
     "bench/results/*.json",
     "CONTRIBUTING.md",
+    "CHANGELOG.md",
     "SECURITY.md"
   ],
   "scripts": {

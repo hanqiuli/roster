@@ -2,6 +2,8 @@
 name: roster
 description: Coordinate local coding agents with Roster. Use to check who is working, prevent overlapping edits, reserve files or jobs, exchange updates, and hand off tasks on one machine.
 license: MIT
+metadata:
+  version: "1.3.0"
 ---
 
 # Roster
@@ -37,11 +39,21 @@ and panel links private.
 2. Run `roster claim --session ID --key KEY --note "purpose"`. Quote a key
    containing spaces. A parent also covers its descendants.
 3. Proceed only on a successful grant. Record the returned `epoch`. If
-   denied, report the owner and wait or work on an independent file.
+   denied, report the owner and work on something independent, or add
+   `--wait` to stand in line. Exit code 75 means still waiting: the place is
+   kept and the claim arrives as mail. `release` gives a place up.
    If Roster is unavailable, say the edit is unguarded.
 4. Release a claim you acquired with
    `roster release --session ID --key KEY --epoch N` using that epoch.
    Leave pre-existing claims in place.
+
+For a long command, let the claim follow it:
+`roster run --session ID --key gpu:host:0 --note "purpose" -- COMMAND`.
+The claim ends with the command, even if you exit first. In the background,
+start it with `nohup` and `&`.
+`roster rules` lists commands in this repository that need a resource.
+Hooks hold it for you. If a command kept a claim in the background, release
+it when the command ends.
 
 Use `share` only with the user's explicit instruction. Re-read a shared
 file before every edit. Claims coordinate participating clients. External
