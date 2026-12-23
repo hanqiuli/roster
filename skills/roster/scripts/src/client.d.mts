@@ -183,7 +183,7 @@ export interface GetRoutes {
     Pick<Session, "id" | "harness" | "status" | "task" | "focus"> & { claims: string[]; peers: string[] },
   ];
   "/brief": [Actor & Mode, Brief];
-  "/mail": [Actor & { wait?: number; queuedOnly?: boolean }, Mail];
+  "/mail": [Actor & { wait?: number; queuedOnly?: boolean; once?: 0 | 1 }, Mail];
   "/inbox": [Actor & Position, Pick<Mail, "messages" | "seq"> & { hasMore: boolean }];
   "/events": [Position & { topic?: string }, { events: RosterEvent[]; seq: number }];
   "/dispatches": [

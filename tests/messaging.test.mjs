@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as pause } from "node:timers/promises";
+import { hosted } from "./hosted.mjs";
 import { sandbox } from "./sandbox.mjs";
 
 const sender = { session: "author", hsid: "sender-id" };
@@ -137,4 +138,23 @@ test("a full mailbox refuses a letter instead of dropping the oldest one", async
   assert.equal(messages[0].body, "letter 0");
   await request("/ack", { ...receiver, seq: messages[0].seq });
   await request("/post", { ...note, body: "fits again" });
+});
+
+test("hooks of parallel tool calls deliver a message once, and an unconfirmed one again", async (t) => {
+  const { box, client, hook } = await hosted(t);
+  await hook("SessionStart");
+  const { id: session } = (await box.request("/peers")).sessions.find((s) => s.harness === "claude");
+  const send = (body) => box.request("/post", { session: "peer", to: session, body });
+  await send("The build is green");
+  const calls = [1, 2, 3, 4, 5, 6].map((id) =>
+    hook("PostToolUse", { tool_name: "Bash", tool_use_id: "t" + id, tool_input: { command: "ls" } }),
+  );
+  const seen = (await Promise.all(calls)).filter((reply) => reply.additionalContext?.includes("The build is green"));
+  assert.equal(seen.length, 1);
+
+  await send("Ship it");
+  assert.match((await client.get("/mail", { session, once: 1 })).text, /Ship it/);
+  assert.equal((await client.get("/mail", { session, once: 1 })).text, "");
+  assert.match((await client.get("/mail", { session })).text, /Ship it/);
+  assert.match((await client.post("/idle", { session })).text, /Ship it/);
 });

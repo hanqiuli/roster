@@ -25,6 +25,7 @@ const MAX_HOP = setting("MAX_HOP", 2, 1, 32);
 const MAIL_BATCH = 12;
 const DEDUP_MS = 60_000;
 const POST_BUDGET = setting("POST_BUDGET", 40);
+const HANDOVER_MS = 10_000;
 const FORGET_MS = 7 * 24 * 60 * 60_000;
 const FORUM_TITLE_CAP = 120;
 const CTRL_RE = /[\x00-\x1f\x7f]/;
@@ -438,6 +439,10 @@ function broadcastsFor(id, after) {
 function unread(id) {
   return (state.mail[id] || []).filter((m) => !m.read);
 }
+
+// Hosts run the hooks of parallel tool calls at once. Only the first one gets the mail,
+// unless it never confirms that it passed it on.
+const handedOver = new Map();
 
 function markRead(id, upTo) {
   let n = 0;
@@ -990,6 +995,9 @@ export const routes = {
     if (!state.sessions[id]) return { error: "Unknown session. Run hello first.", code: 404 };
     const waitMs = Math.min(Number(q.wait || 0) * 1000, 55_000);
     const queuedOnly = q.queuedOnly === "1" || q.queuedOnly === "true";
+    const once = q.once === "1";
+    if (once && performance.now() - handedOver.get(id) < HANDOVER_MS)
+      return { messages: [], dispatches: [], seq: state.seq, text: "" };
     const check = (final) => {
       const dispatches = pendingDispatches(id, !queuedOnly).slice(0, 6);
       const waiting = unread(id);
@@ -998,6 +1006,7 @@ export const routes = {
       const text = [dispatchBlock(id, dispatches), mailBlock(id, messages, waiting.length - messages.length)]
         .filter(Boolean)
         .join("\n");
+      if (once && text) handedOver.set(id, performance.now());
       return { messages, dispatches, seq: state.seq, text };
     };
     return longPoll(check, waitMs, response, id);
@@ -1006,6 +1015,7 @@ export const routes = {
   "POST /ack": async (b) => {
     const id = String(b.session || "");
     if (!state.sessions[id]) return { error: "unknown session", code: 404 };
+    handedOver.delete(id);
     const acked = b.seq ? markRead(id, Number(b.seq || 0)) : 0;
     let delivered = 0;
     for (const did of [].concat(b.dispatchIds || [])) {

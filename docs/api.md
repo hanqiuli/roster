@@ -227,7 +227,9 @@ Transient activity and quiet grants need a fresh board to see every change.
 Process `/mail` before sending `/ack`. Pass the last processed message's
 `seq` and the array of handled `dispatchIds`. The top-level sequence can
 advance beyond the items in a batch. A lost acknowledgment may lead to
-redelivery. Deduplicate work by dispatch ID.
+redelivery. Deduplicate work by dispatch ID. If several processes can ask for one
+session at once, add `once=1`. The first gets the mail. The others get an
+empty reply until it sends `/ack`, for at most 10 seconds.
 
 ### Errors and retries
 

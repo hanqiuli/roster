@@ -209,7 +209,7 @@ export async function runHook(harness, p, client = createClient(), emit = print)
 
   // A failed mail check must never block a tool.
   const ask = !child && !peer.frozen && !(frozen && event === "PreToolUse");
-  const mail = ask ? await peer.get("/mail", { queuedOnly: start ? 0 : 1 }).catch(peer.noteTimeout) : null;
+  const mail = ask ? await peer.get("/mail", { queuedOnly: start ? 0 : 1, once: 1 }).catch(peer.noteTimeout) : null;
   if (peer.frozen) save({ frozen: Date.now() });
   if (mail?.text) context.push(mail.text);
   if (!context.length) return;
