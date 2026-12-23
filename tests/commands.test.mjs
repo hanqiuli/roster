@@ -263,3 +263,8 @@ test("container arguments after the image do not publish ports or reserve device
   assert.deepEqual(commandChecks("docker run --ipc host --gpus device=0 image", "/w").check, ["gpu:localhost:0"]);
   assert.deepEqual(commandChecks("docker run --cap-add SYS_NICE -p 3000:80 image", "/w").check, ["port:3000"]);
 });
+
+test("bucket api options also accept an equals sign", () => {
+  const command = "aws s3api put-object --bucket=bucket --key='test/a b' --body input";
+  assert.deepEqual(commandChecks(command, "/w").check, ["s3://bucket/test/a b"]);
+});

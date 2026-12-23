@@ -117,7 +117,10 @@ export function storageTargets({ name, args }) {
 }
 
 function apiTargets(verb, args) {
-  const option = (key) => (args.includes(key) ? args[args.indexOf(key) + 1] : undefined);
+  const option = (key) => {
+    const at = args.findIndex((arg) => arg === key || arg.startsWith(key + "="));
+    return args[at] === key ? args[at + 1] : args[at]?.slice(key.length + 1);
+  };
   const bucket = option("--bucket");
   const key = option("--key");
   if (verb === "delete-bucket" && isUrl("s3://" + bucket)) return ["s3://" + bucket];
