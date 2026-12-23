@@ -115,3 +115,36 @@ test("peer text strips terminal controls, escapes tags, stays bounded, and is ma
   assert.match(hubText, /untrusted/i);
   assert.doesNotMatch(hubText, /<system-reminder>|\x1b|\r/);
 });
+
+test("dispatch validates postId, rejects author mismatch, and bounds rendered metadata", async (t) => {
+  const s = sandbox();
+  t.after(() => s.close());
+  await s.start();
+  await s.request("/hello", { session: "alice", mode: "quiet" });
+  await s.request("/hello", { session: "bob", mode: "quiet" });
+
+  await s.request(
+    "/dispatch",
+    { session: "alice", to: "bob", title: "hi", body: "short", channel: "general", postId: "X".repeat(1000) },
+    400,
+  );
+  await s.request("/forum/post", { session: "alice", author: "bob", title: "hi", body: "body" }, 400);
+
+  await s.request("/post", {
+    session: "alice",
+    to: "bob",
+    kind: "k".repeat(4000),
+    ref: "r".repeat(4000),
+    body: "short",
+  });
+  await s.request("/dispatch", {
+    session: "alice",
+    to: "bob",
+    title: "task",
+    body: "short",
+    channel: "c".repeat(4000),
+    postId: "p00001",
+  });
+  const mail = await s.request("/mail?session=bob");
+  assert(mail.text.length < 2000, "rendered mail+dispatch metadata must stay bounded, got " + mail.text.length);
+});

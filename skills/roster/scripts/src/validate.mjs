@@ -26,6 +26,7 @@ export function validate(input, method) {
     if ("epoch" in input && (!Number.isSafeInteger(input.epoch) || input.epoch < 1)) return "Invalid epoch";
     if (input.manual && input.pid != null) return "Choose a process ID or a manual session";
     if (input.from && input.session && input.from !== input.session) return "Session does not match sender";
+    if (input.author && input.session && input.author !== input.session) return "Session does not match author";
   }
   for (const field of ["session", "from", "author", "owner"]) {
     if (field in input && !validId(input[field])) return "Invalid " + field;
@@ -56,9 +57,11 @@ export function validate(input, method) {
     "tag",
     "uuid",
     "call",
+    "postId",
   ]) {
     const value = input[field];
-    if (value != null && (typeof value !== "string" || value.length > (field === "body" ? 64000 : 8192))) {
+    const cap = field === "body" ? 64000 : field === "postId" ? 128 : 8192;
+    if (value != null && (typeof value !== "string" || value.length > cap)) {
       return "Invalid " + field;
     }
   }
