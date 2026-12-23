@@ -1,5 +1,5 @@
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
-import { request } from "node:http";
+import { Agent, request } from "node:http";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 import { privateDir, stateDirectory } from "./config.mjs";
 
 const daemonFile = fileURLToPath(new URL("../rosterd.mjs", import.meta.url));
+
+// Node's default agent can follow HTTP_PROXY, which would hand the token to the proxy.
+const loopback = new Agent({ keepAlive: true, timeout: 5000 });
 
 export class RosterError extends Error {
   constructor(message, status = 0, data) {
@@ -105,6 +108,7 @@ function exchange(d, method, route, data, signal) {
         path: url.pathname + url.search,
         method,
         signal,
+        agent: loopback,
         headers: { authorization: "Bearer " + d.token, "content-type": "application/json" },
       },
       (res) => {
